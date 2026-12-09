@@ -350,3 +350,25 @@ button.peligro:hover:not(:disabled) { filter: brightness(.96); }
   gap: 1rem;
   margin-top: .75rem;
 }
+
+/* Gestión: categorías, efectivo y cortes */
+.lista-categorias { list-style: none; padding: 0; margin: .75rem 0; display: grid; gap: .4rem; }
+.lista-categorias li, .lista-categorias form { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.lista-categorias li > span { min-width: 9rem; }
+.lista-categorias button, .nueva-categoria button { padding: .3rem .7rem; font-size: .85rem; }
+.nueva-categoria { display: flex; gap: .5rem; }
+.nueva-categoria input { flex: 1; max-width: 18rem; }
+.modal-fondo {
+  position: fixed; inset: 0; z-index: 50; background: rgba(15, 18, 22, .55);
+  display: grid; place-items: center; padding: 1rem; overflow-y: auto;
+}
+.modal-fondo[hidden] { display: none; }
+.modal { width: min(30rem, 100%); display: grid; gap: .8rem; }
+.modal h2 { margin: 0; }
+.fila-form { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+.select-categoria { padding: .25rem .4rem; max-width: 11rem; }
+.acciones-fila { white-space: nowrap; }
+.acciones-fila button { padding: .2rem .5rem; font-size: .8rem; margin-left: .25rem; }
+.pildora.gris { background: var(--fondo); color: var(--suave); border: 1px solid var(--borde); }
+.edicion-corte { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-top: .75rem; }
+.edicion-corte label { display: grid; }
