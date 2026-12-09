@@ -41,19 +41,31 @@ jobs:
           tags: tag:ci
 
       - name: Preparar SSH
+        env:
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
         run: |
           install -m 700 -d ~/.ssh
-          printf '%s\n' "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
-          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_deploy
-          chmod 600 ~/.ssh/id_deploy ~/.ssh/known_hosts
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+          # Con Tailscale SSH no hace falta clave; si hay DEPLOY_SSH_KEY se usa.
+          if [ -n "$SSH_KEY" ]; then
+            printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+            chmod 600 ~/.ssh/id_deploy
+          fi
 
       - name: Desplegar en el NAS
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USUARIO: ${{ secrets.DEPLOY_USER }}
+          PUERTO: ${{ secrets.DEPLOY_PORT || '22' }}
+          RUTA: ${{ secrets.DEPLOY_PATH }}
         run: |
-          ssh -i ~/.ssh/id_deploy -p "${{ secrets.DEPLOY_PORT }}" \
-            -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
-            "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" bash -se <<'REMOTO'
+          OPCIONES=(-p "$PUERTO" -o StrictHostKeyChecking=yes)
+          [ -f ~/.ssh/id_deploy ] && OPCIONES+=(-i ~/.ssh/id_deploy -o IdentitiesOnly=yes)
+          ssh "${OPCIONES[@]}" "$USUARIO@$HOST" bash -se -- "$RUTA" <<'REMOTO'
           set -euo pipefail
-          cd "${{ secrets.DEPLOY_PATH }}"
+          cd "$1"
           git fetch origin main
           git reset --hard origin/main
           docker compose -f docker-compose.prod.yml up -d --build --remove-orphans
