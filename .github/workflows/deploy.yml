@@ -33,18 +33,30 @@ jobs:
     runs-on: ubuntu-latest
     environment: produccion
     steps:
-      - name: Desplegar en el NAS por SSH
-        uses: appleboy/ssh-action@v1.2.0
+      - name: Conectar a Tailscale
+        uses: tailscale/github-action@v3
         with:
-          host: ${{ secrets.DEPLOY_HOST }}
-          port: ${{ secrets.DEPLOY_PORT }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          script_stop: true
-          script: |
-            cd "${{ secrets.DEPLOY_PATH }}"
-            git fetch origin main
-            git reset --hard origin/main
-            docker compose -f docker-compose.prod.yml up -d --build --remove-orphans
-            docker image prune -f
-            docker compose -f docker-compose.prod.yml ps
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Preparar SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy ~/.ssh/known_hosts
+
+      - name: Desplegar en el NAS
+        run: |
+          ssh -i ~/.ssh/id_deploy -p "${{ secrets.DEPLOY_PORT }}" \
+            -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+            "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" bash -se <<'REMOTO'
+          set -euo pipefail
+          cd "${{ secrets.DEPLOY_PATH }}"
+          git fetch origin main
+          git reset --hard origin/main
+          docker compose -f docker-compose.prod.yml up -d --build --remove-orphans
+          docker image prune -f
+          docker compose -f docker-compose.prod.yml ps
+          REMOTO
