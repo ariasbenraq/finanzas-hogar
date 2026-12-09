@@ -27,7 +27,7 @@ export default function GraficosCategorias({ datos }: { datos: GastoPorCategoria
 
   return (
     <section className="tarjeta">
-      <h2>Gasto por categoría (tarjeta)</h2>
+      <h2>Gasto por categoría (soles)</h2>
       <ResponsiveContainer width="100%" height={280}>
         <BarChart data={data} layout="vertical" margin={{ top: 8, right: 8, left: 80, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="var(--borde)" horizontal={false} />

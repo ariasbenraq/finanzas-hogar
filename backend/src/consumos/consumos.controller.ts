@@ -34,15 +34,22 @@ export class ConsumosController {
   async movimientos(
     @Query('periodo') periodo?: string,
     @Query('categoria') categoria?: string,
+    @Query('categoria_id') categoriaId?: string,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
     if (categoria && categoria !== 'tarjeta' && categoria !== 'efectivo') {
       throw new BadRequestException('categoria debe ser tarjeta o efectivo');
     }
+    let catId: number | 'sin' | null = null;
+    if (categoriaId === 'sin') catId = 'sin';
+    else if (categoriaId) {
+      catId = Number(categoriaId);
+      if (!Number.isInteger(catId)) throw new BadRequestException('categoria_id inválido');
+    }
     const lim = Math.min(Math.max(parseInt(limit ?? '50', 10) || 50, 1), 200);
     const off = Math.max(parseInt(offset ?? '0', 10) || 0, 0);
-    return this.svc.movimientos(await this.periodoValido(periodo), categoria ?? null, lim, off);
+    return this.svc.movimientos(await this.periodoValido(periodo), categoria ?? null, catId, lim, off);
   }
 
   @Get('banco')
@@ -71,11 +78,6 @@ export class ConsumosController {
       consumido: numero(body.consumido),
       disponible: numero(body.disponible),
     });
-  }
-
-  @Get('categorias')
-  categorias() {
-    return this.svc.categorias();
   }
 
   @Get('reglas')

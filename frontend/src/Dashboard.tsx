@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, type Banco, type Diario, type Periodo, type Resumen } from './api';
+import { api, type Banco, type CategoriaGasto, type Diario, type Periodo, type Resumen } from './api';
 import { useAuth } from './auth';
 import SelectorPeriodo from './SelectorPeriodo';
 import Ciclo from './Ciclo';
@@ -9,6 +9,7 @@ import Tarjetas from './Tarjetas';
 import Graficos from './Graficos';
 import GraficosCategorias from './GraficosCategorias';
 import Movimientos from './Movimientos';
+import Categorias from './Categorias';
 
 export default function Dashboard() {
   const { email, logout } = useAuth();
@@ -17,7 +18,10 @@ export default function Dashboard() {
   const [resumen, setResumen] = useState<Resumen | null>(null);
   const [diario, setDiario] = useState<Diario | null>(null);
   const [banco, setBanco] = useState<Banco | null>(null);
+  const [categorias, setCategorias] = useState<CategoriaGasto[]>([]);
+  const [version, setVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const refrescar = () => setVersion((v) => v + 1);
 
   // Lista de periodos; arranca en el actual (o en el más reciente si no hubiera).
   useEffect(() => {
@@ -25,10 +29,14 @@ export default function Dashboard() {
       .periodos()
       .then((ps) => {
         setPeriodos(ps);
-        setPeriodo((ps.find((p) => p.actual) ?? ps[0])?.periodo ?? '');
+        setPeriodo((actual) => actual || ((ps.find((p) => p.actual) ?? ps[0])?.periodo ?? ''));
       })
       .catch((e: Error) => setError(e.message));
-  }, []);
+  }, [version]);
+
+  useEffect(() => {
+    api.categorias().then(setCategorias).catch((e: Error) => setError(e.message));
+  }, [version]);
 
   // Estado de la línea del banco (no depende del periodo).
   useEffect(() => {
@@ -42,8 +50,6 @@ export default function Dashboard() {
   useEffect(() => {
     if (!periodo) return;
     let vigente = true;
-    setResumen(null);
-    setDiario(null);
     setError(null);
     Promise.all([api.resumen(periodo), api.diario(periodo)])
       .then(([r, d]) => {
@@ -55,7 +61,7 @@ export default function Dashboard() {
     return () => {
       vigente = false;
     };
-  }, [periodo]);
+  }, [periodo, version]);
 
   const cargando = !error && (!resumen || !diario);
 
@@ -85,7 +91,7 @@ export default function Dashboard() {
         )}
         {cargando && <p className="suave">Cargando…</p>}
 
-        {resumen && <Ciclo resumen={resumen} />}
+        {resumen && <Ciclo key={`${resumen.periodo}${resumen.ciclo.cierre}`} resumen={resumen} onCambio={refrescar} />}
         {resumen && <Presupuesto datos={resumen.presupuesto} />}
         {resumen && <BancoCard resumen={resumen} banco={banco} onGuardado={setBanco} />}
         {resumen && <Tarjetas resumen={resumen} />}
@@ -93,7 +99,10 @@ export default function Dashboard() {
           <GraficosCategorias datos={resumen.gastos_categoria} />
         )}
         {diario && <Graficos series={diario.series} />}
-        {periodo && <Movimientos periodo={periodo} />}
+        {periodo && (
+          <Movimientos periodo={periodo} version={version} categorias={categorias} onCambio={refrescar} />
+        )}
+        <Categorias categorias={categorias} onCambio={refrescar} />
       </main>
     </>
   );

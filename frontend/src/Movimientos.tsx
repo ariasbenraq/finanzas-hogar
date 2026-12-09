@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { api, type MovimientosPagina } from './api';
-import { CATEGORIAS, dinero, etiquetaFechaHora } from './format';
+import { api, type CategoriaGasto, type Movimiento, type MovimientosPagina } from './api';
+import { dinero, etiquetaFechaHora } from './format';
+import EfectivoForm from './EfectivoForm';
 
 const PAGINA = 25;
 
@@ -10,8 +11,22 @@ const OPCIONES = [
   { valor: 'efectivo', texto: 'Efectivo' },
 ];
 
-export default function Movimientos({ periodo }: { periodo: string }) {
+export default function Movimientos({
+  periodo,
+  version,
+  categorias,
+  onCambio,
+}: {
+  periodo: string;
+  version: number;
+  categorias: CategoriaGasto[];
+  onCambio: () => void;
+}) {
   const [categoria, setCategoria] = useState('');
+  const [categoriaId, setCategoriaId] = useState('');
+  const [formAbierto, setFormAbierto] = useState(false);
+  const [editando, setEditando] = useState<Movimiento | null>(null);
+  const [errorAccion, setErrorAccion] = useState<string | null>(null);
   const [pagina, setPagina] = useState(0);
   const [datos, setDatos] = useState<MovimientosPagina | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -26,13 +41,40 @@ export default function Movimientos({ periodo }: { periodo: string }) {
     setDatos(null);
     setError(null);
     api
-      .movimientos({ periodo, categoria: categoria || null, limit: PAGINA, offset: pagina * PAGINA })
+      .movimientos({
+        periodo,
+        categoria: categoria || null,
+        categoriaId: categoriaId || null,
+        limit: PAGINA,
+        offset: pagina * PAGINA,
+      })
       .then((d) => vigente && setDatos(d))
       .catch((e: Error) => vigente && setError(e.message));
     return () => {
       vigente = false;
     };
-  }, [periodo, categoria, pagina]);
+  }, [periodo, categoria, categoriaId, pagina, version]);
+
+  async function asignar(m: Movimiento, valor: string) {
+    setErrorAccion(null);
+    try {
+      await api.asignarCategoria(m.clave, valor ? Number(valor) : null);
+      onCambio();
+    } catch (e) {
+      setErrorAccion((e as Error).message);
+    }
+  }
+
+  async function eliminar(m: Movimiento) {
+    if (!window.confirm(`¿Eliminar el gasto en efectivo "${m.establecimiento}"?`)) return;
+    setErrorAccion(null);
+    try {
+      await api.eliminarEfectivo(Number(m.clave.slice(2)));
+      onCambio();
+    } catch (e) {
+      setErrorAccion((e as Error).message);
+    }
+  }
 
   const totalPaginas = datos ? Math.max(1, Math.ceil(datos.total / PAGINA)) : 1;
 
@@ -57,13 +99,39 @@ export default function Movimientos({ periodo }: { periodo: string }) {
               ))}
             </select>
           </label>
+          <label>
+            <span className="suave">Clasificación</span>
+            <select
+              value={categoriaId}
+              onChange={(e) => {
+                setCategoriaId(e.target.value);
+                setPagina(0);
+              }}
+            >
+              <option value="">Todas</option>
+              <option value="sin">Sin categoría</option>
+              {categorias.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.nombre}
+                </option>
+              ))}
+            </select>
+          </label>
           {datos && <span className="suave">{datos.total} movimientos</span>}
+          <button
+            onClick={() => {
+              setEditando(null);
+              setFormAbierto(true);
+            }}
+          >
+            + Gasto en efectivo
+          </button>
         </div>
       </div>
 
-      {error && (
+      {(error || errorAccion) && (
         <p className="error" role="alert">
-          {error}
+          {error ?? errorAccion}
         </p>
       )}
       {!error && !datos && <p className="suave">Cargando…</p>}
@@ -79,21 +147,56 @@ export default function Movimientos({ periodo }: { periodo: string }) {
                   <th>Establecimiento</th>
                   <th>Categoría</th>
                   <th className="num">Monto</th>
+                  <th />
                 </tr>
               </thead>
               <tbody>
                 {datos.items.map((m) => (
-                  <tr key={m.id}>
+                  <tr key={m.clave}>
                     <td className="fecha">{etiquetaFechaHora(m.fecha_local)}</td>
                     <td className="estab" title={m.establecimiento ?? ''}>
-                      {m.establecimiento ?? '—'}
-                    </td>
-                    <td>
+                      {m.establecimiento ?? '—'}{' '}
                       <span className={m.categoria === 'efectivo' ? 'pildora verde' : 'pildora'}>
-                        {CATEGORIAS[m.categoria_gasto ?? m.categoria] ?? (m.categoria_gasto ?? m.categoria)}
+                        {m.categoria === 'efectivo' ? 'Efectivo' : 'Tarjeta'}
                       </span>
                     </td>
+                    <td>
+                      <select
+                        className="select-categoria"
+                        aria-label={`Categoría de ${m.establecimiento ?? 'movimiento'}`}
+                        value={m.categoria_id ?? ''}
+                        onChange={(e) => void asignar(m, e.target.value)}
+                      >
+                        <option value="">
+                          Sin categoría
+                          {m.sugerencia_nombre ? ` (sugerida: ${m.sugerencia_nombre})` : ''}
+                        </option>
+                        {categorias.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.nombre}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
                     <td className="num">{dinero(m.monto, m.moneda)}</td>
+                    <td className="acciones-fila">
+                      {m.manual && (
+                        <>
+                          <button
+                            className="secundario"
+                            onClick={() => {
+                              setEditando(m);
+                              setFormAbierto(true);
+                            }}
+                          >
+                            Editar
+                          </button>
+                          <button className="peligro" onClick={() => void eliminar(m)}>
+                            Eliminar
+                          </button>
+                        </>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -117,6 +220,21 @@ export default function Movimientos({ periodo }: { periodo: string }) {
           </footer>
         </>
       )}
+
+      <EfectivoForm
+        abierto={formAbierto}
+        editando={editando}
+        categorias={categorias}
+        onCerrar={() => {
+          setFormAbierto(false);
+          setEditando(null);
+        }}
+        onGuardado={() => {
+          setFormAbierto(false);
+          setEditando(null);
+          onCambio();
+        }}
+      />
     </section>
   );
 }

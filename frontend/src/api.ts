@@ -89,14 +89,24 @@ export interface Diario {
   series: SerieDiaria[];
 }
 
-export interface Movimiento {
+export interface CategoriaGasto {
   id: number;
+  nombre: string;
+}
+
+export interface Movimiento {
+  clave: string; // 'c:<id>' consumo, 'e:<id>' efectivo manual
+  manual: boolean;
   fecha_local: string;
   establecimiento: string | null;
   monto: number;
   moneda: string;
-  categoria: string;
-  categoria_gasto?: string;
+  categoria: string; // fuente: tarjeta | efectivo
+  categoria_id: number | null;
+  categoria_nombre: string | null;
+  sugerencia_id: number | null;
+  sugerencia_nombre: string | null;
+  nota: string | null;
 }
 
 export interface MovimientosPagina {
@@ -105,6 +115,15 @@ export interface MovimientosPagina {
   limit: number;
   offset: number;
   items: Movimiento[];
+}
+
+export interface EfectivoDatos {
+  fecha: string; // AAAA-MM-DDTHH:mm
+  establecimiento: string;
+  monto: number;
+  moneda: 'S' | 'D';
+  nota: string | null;
+  categoria_id: number | null;
 }
 
 export class ApiError extends Error {
@@ -156,9 +175,16 @@ export const api = {
   periodos: () => request<Periodo[]>('/periodos'),
   resumen: (periodo: string) => request<Resumen>(`/resumen?periodo=${encodeURIComponent(periodo)}`),
   diario: (periodo: string) => request<Diario>(`/diario?periodo=${encodeURIComponent(periodo)}`),
-  movimientos: (opts: { periodo: string; categoria?: string | null; limit?: number; offset?: number }) => {
+  movimientos: (opts: {
+    periodo: string;
+    categoria?: string | null;
+    categoriaId?: string | null;
+    limit?: number;
+    offset?: number;
+  }) => {
     const q = new URLSearchParams({ periodo: opts.periodo });
     if (opts.categoria) q.set('categoria', opts.categoria);
+    if (opts.categoriaId) q.set('categoria_id', opts.categoriaId);
     if (opts.limit != null) q.set('limit', String(opts.limit));
     if (opts.offset != null) q.set('offset', String(opts.offset));
     return request<MovimientosPagina>(`/movimientos?${q}`);
@@ -166,6 +192,27 @@ export const api = {
   banco: () => request<Banco>('/banco'),
   guardarBanco: (datos: BancoDatos) =>
     request<Banco>('/banco', { method: 'PUT', body: JSON.stringify(datos) }),
-  categorias: () => request<{ value: string; label: string }[]>('/categorias'),
-  reglas: () => request<{ reglas: Array<{ id: number; patron: string; categoria: string; prioridad: number; activa: boolean }> }>('/reglas'),
+  categorias: () => request<CategoriaGasto[]>('/categorias'),
+  crearCategoria: (nombre: string) =>
+    request<CategoriaGasto>('/categorias', { method: 'POST', body: JSON.stringify({ nombre }) }),
+  renombrarCategoria: (id: number, nombre: string) =>
+    request<CategoriaGasto>(`/categorias/${id}`, { method: 'PUT', body: JSON.stringify({ nombre }) }),
+  eliminarCategoria: (id: number) => request<{ ok: boolean }>(`/categorias/${id}`, { method: 'DELETE' }),
+  asignarCategoria: (clave: string, categoriaId: number | null) =>
+    request<{ ok: boolean }>(`/movimientos/${encodeURIComponent(clave)}/categoria`, {
+      method: 'PUT',
+      body: JSON.stringify({ categoria_id: categoriaId }),
+    }),
+  crearEfectivo: (d: EfectivoDatos) =>
+    request<{ id: number }>('/efectivo', { method: 'POST', body: JSON.stringify(d) }),
+  actualizarEfectivo: (id: number, d: EfectivoDatos) =>
+    request<{ id: number }>(`/efectivo/${id}`, { method: 'PUT', body: JSON.stringify(d) }),
+  eliminarEfectivo: (id: number) => request<{ ok: boolean }>(`/efectivo/${id}`, { method: 'DELETE' }),
+  cambiarCorte: (periodo: string, cierre: string, pago: string | null) =>
+    request<{ ok: boolean }>(`/ciclos/${periodo}`, { method: 'PUT', body: JSON.stringify({ cierre, pago }) }),
+  cambiarCorteAnio: (anio: number, diaCorte: number) =>
+    request<{ ok: boolean; ciclos_actualizados: number }>('/ciclos/anio', {
+      method: 'PUT',
+      body: JSON.stringify({ anio, dia_corte: diaCorte }),
+    }),
 };

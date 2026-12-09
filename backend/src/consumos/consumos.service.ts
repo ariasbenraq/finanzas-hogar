@@ -4,7 +4,10 @@ import { Redis } from 'ioredis';
 import { PG, REDIS } from '../infra.module.js';
 
 const PRIMER_PERIODO_COMPLETO = '2025-12-25';
-const SQL_ACTUAL = `(date_trunc('month', (now() AT TIME ZONE 'America/Lima') - interval '24 days 21 hours') + interval '24 days')::date::text`;
+const SQL_ACTUAL = `COALESCE(
+  (SELECT periodo::text FROM app.ciclos
+    WHERE (now() AT TIME ZONE 'America/Lima')::date BETWEEN inicio AND cierre),
+  (date_trunc('month', (now() AT TIME ZONE 'America/Lima') - interval '24 days 21 hours') + interval '24 days')::date::text)`;
 const SQL_HOY = `(now() AT TIME ZONE 'America/Lima')::date::text`;
 
 // Días enteros entre dos fechas ISO (YYYY-MM-DD), en UTC para no depender de la zona local.
@@ -41,7 +44,7 @@ export class ConsumosService {
     return this.cache('periodos', 60, async () => {
       const { rows } = await this.pg.query(
         `SELECT periodo::text AS periodo, COUNT(*)::int AS consumos
-         FROM consumos GROUP BY periodo ORDER BY periodo DESC`,
+         FROM app.v_movimientos WHERE periodo IS NOT NULL GROUP BY periodo ORDER BY periodo DESC`,
       );
       const lista = rows.map((r) => ({
         periodo: r.periodo as string,
@@ -111,8 +114,8 @@ export class ConsumosService {
       const { rows } = await this.pg.query(
         `SELECT CASE WHEN fuente = 'tarjeta' THEN 'tarjeta' ELSE 'efectivo' END AS categoria,
                 moneda, COUNT(*)::int AS consumos, ROUND(SUM(monto), 2) AS total
-         FROM consumos
-         WHERE periodo = $1::date AND fuente IN ('tarjeta', 'efectivo', 'yape', 'plin')
+         FROM app.v_movimientos
+         WHERE periodo = $1::date
          GROUP BY 1, 2
          ORDER BY 1, 2`,
         [periodo],
@@ -137,12 +140,13 @@ export class ConsumosService {
 
       // Gasto por categoría (para tarjeta)
       const { rows: catRows } = await this.pg.query(
-        `SELECT COALESCE(v.categoria_auto, 'otros') AS categoria,
+        `SELECT COALESCE(k.nombre, 'Sin categoría') AS categoria,
                 COUNT(*)::int AS consumos,
-                ROUND(SUM(c.monto), 2) AS total
-         FROM consumos c
-         LEFT JOIN app.v_consumos_categoria v ON v.id = c.id
-         WHERE c.periodo = $1::date AND c.fuente = 'tarjeta'
+                ROUND(SUM(m.monto), 2) AS total
+         FROM app.v_movimientos m
+         LEFT JOIN app.consumo_categoria cc ON cc.movimiento_clave = m.clave
+         LEFT JOIN app.categorias k ON k.id = cc.categoria_id
+         WHERE m.periodo = $1::date AND m.moneda = 'S'
          GROUP BY 1
          ORDER BY total DESC`,
         [periodo],
@@ -202,23 +206,6 @@ export class ConsumosService {
     return this.banco();
   }
 
-  categorias() {
-    return [
-      { value: 'alimentos', label: 'Alimentos' },
-      { value: 'restaurantes', label: 'Restaurantes' },
-      { value: 'servicios', label: 'Servicios' },
-      { value: 'transporte', label: 'Transporte' },
-      { value: 'salud', label: 'Salud' },
-      { value: 'hogar', label: 'Hogar' },
-      { value: 'entretenimiento', label: 'Entretenimiento' },
-      { value: 'educacion', label: 'Educación' },
-      { value: 'lectura', label: 'Lectura' },
-      { value: 'libreria', label: 'Librería' },
-      { value: 'suscripciones', label: 'Suscripciones' },
-      { value: 'otros', label: 'Otros' },
-    ];
-  }
-
   async reglas() {
     const { rows } = await this.pg.query(
       `SELECT id, patron, categoria, prioridad, activa FROM app.reglas_categorias ORDER BY prioridad, id`,
@@ -232,15 +219,16 @@ export class ConsumosService {
     return this.cache(`diario:${periodo}`, esActual ? 60 : 86400, async () => {
       const { rows } = await this.pg.query(
         `WITH p AS (
-           SELECT $1::date AS inicio,
-                  LEAST(($1::date + INTERVAL '1 month')::date,
+           SELECT COALESCE((SELECT inicio FROM app.ciclos WHERE periodo = $1::date), $1::date) AS inicio,
+                  LEAST(COALESCE((SELECT cierre FROM app.ciclos WHERE periodo = $1::date),
+                                 ($1::date + INTERVAL '1 month')::date),
                         (now() AT TIME ZONE 'America/Lima')::date) AS ultimo
          ), base AS (
            SELECT (fecha AT TIME ZONE 'America/Lima')::date AS dia,
                   CASE WHEN fuente = 'tarjeta' THEN 'tarjeta' ELSE 'efectivo' END AS categoria,
                   moneda, monto
-           FROM consumos
-           WHERE periodo = $1::date AND fuente IN ('tarjeta', 'efectivo', 'yape', 'plin')
+           FROM app.v_movimientos
+           WHERE periodo = $1::date
          ), series AS (
            SELECT DISTINCT categoria, moneda FROM base
          ), dias AS (
@@ -274,33 +262,54 @@ export class ConsumosService {
     });
   }
 
-  async movimientos(periodo: string, categoria: string | null, limit: number, offset: number) {
+  async movimientos(periodo: string, categoria: string | null, categoriaId: number | 'sin' | null, limit: number, offset: number) {
     const actual = await this.periodoActual();
     const esActual = periodo === actual;
-    const key = `mov:${periodo}:${categoria ?? 'todas'}:${limit}:${offset}`;
+    const key = `mov:${periodo}:${categoria ?? 'todas'}:${categoriaId ?? 'todas'}:${limit}:${offset}`;
     return this.cache(key, esActual ? 60 : 86400, async () => {
-      const filtro = `c.periodo = $1::date
-        AND c.fuente IN ('tarjeta', 'efectivo', 'yape', 'plin')
-        AND ($2::text IS NULL
-             OR (CASE WHEN c.fuente = 'tarjeta' THEN 'tarjeta' ELSE 'efectivo' END) = $2)`;
+      const filtro = `m.periodo = $1::date
+        AND ($2::text IS NULL OR m.fuente = $2)
+        AND ($3::text IS NULL
+             OR ($3 = 'sin' AND cc.categoria_id IS NULL)
+             OR cc.categoria_id::text = $3)`;
+      const params = [periodo, categoria, categoriaId == null ? null : String(categoriaId)];
       const { rows } = await this.pg.query(
-        `SELECT c.id,
-                to_char(c.fecha AT TIME ZONE 'America/Lima', 'YYYY-MM-DD"T"HH24:MI') AS fecha_local,
-                c.establecimiento, c.monto::float8 AS monto, c.moneda,
-                CASE WHEN c.fuente = 'tarjeta' THEN 'tarjeta' ELSE 'efectivo' END AS categoria,
-                COALESCE(v.categoria_auto, 'otros') AS categoria_gasto
-         FROM consumos c
-         LEFT JOIN app.v_consumos_categoria v ON v.id = c.id
+        `SELECT m.clave, m.manual,
+                to_char(m.fecha AT TIME ZONE 'America/Lima', 'YYYY-MM-DD"T"HH24:MI') AS fecha_local,
+                m.establecimiento, m.monto::float8 AS monto, m.moneda,
+                m.fuente AS categoria,
+                cc.categoria_id, k.nombre AS categoria_nombre,
+                CASE WHEN cc.categoria_id IS NULL THEN sg.id END AS sugerencia_id,
+                CASE WHEN cc.categoria_id IS NULL THEN sg.nombre END AS sugerencia_nombre,
+                e.nota
+         FROM app.v_movimientos m
+         LEFT JOIN app.consumo_categoria cc ON cc.movimiento_clave = m.clave
+         LEFT JOIN app.categorias k ON k.id = cc.categoria_id
+         LEFT JOIN app.v_consumos_categoria v ON m.clave = 'c:' || v.id
+         LEFT JOIN app.categorias sg
+           ON lower(translate(sg.nombre, 'áéíóúÁÉÍÓÚñÑ', 'aeiouaeiounn')) = v.categoria_auto
+         LEFT JOIN app.gastos_efectivo e ON m.clave = 'e:' || e.id
          WHERE ${filtro}
-         ORDER BY c.fecha DESC, c.id DESC
-         LIMIT $3 OFFSET $4`,
-        [periodo, categoria, limit, offset],
+         ORDER BY m.fecha DESC, m.clave DESC
+         LIMIT $4 OFFSET $5`,
+        [...params, limit, offset],
       );
       const { rows: cuenta } = await this.pg.query(
-        `SELECT COUNT(*)::int AS n FROM consumos c WHERE ${filtro}`,
-        [periodo, categoria],
+        `SELECT COUNT(*)::int AS n
+         FROM app.v_movimientos m
+         LEFT JOIN app.consumo_categoria cc ON cc.movimiento_clave = m.clave
+         WHERE ${filtro}`,
+        params,
       );
       return { periodo, total: cuenta[0].n as number, limit, offset, items: rows };
     });
+  }
+
+  // Los cachés de resumen/diario/movimientos no se invalidan solos: se limpian tras cada escritura.
+  async invalidar(): Promise<void> {
+    for (const patron of ['periodos', 'resumen:*', 'diario:*', 'mov:*']) {
+      const claves = await this.redis.keys(patron);
+      if (claves.length > 0) await this.redis.del(...claves);
+    }
   }
 }
