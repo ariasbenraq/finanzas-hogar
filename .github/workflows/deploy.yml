@@ -3,6 +3,7 @@ name: Deploy
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 # Un solo despliegue a la vez; uno nuevo espera al que está en curso.
 concurrency:
@@ -52,6 +53,10 @@ jobs:
           if [ -n "$SSH_KEY" ]; then
             printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
             chmod 600 ~/.ssh/id_deploy
+            echo "Huella de la clave cargada (debe coincidir con la de ssh-keygen -lf finanzas_deploy.pub):"
+            ssh-keygen -lf ~/.ssh/id_deploy || { echo "::error::DEPLOY_SSH_KEY no es una clave privada válida"; exit 1; }
+          else
+            echo "::warning::DEPLOY_SSH_KEY está vacío o no es visible para este job (¿está en el environment 'produccion'?)"
           fi
 
       - name: Desplegar en el NAS
@@ -61,7 +66,7 @@ jobs:
           PUERTO: ${{ secrets.DEPLOY_PORT || '22' }}
           RUTA: ${{ secrets.DEPLOY_PATH }}
         run: |
-          OPCIONES=(-p "$PUERTO" -o StrictHostKeyChecking=yes)
+          OPCIONES=(-p "$PUERTO" -o StrictHostKeyChecking=yes -o BatchMode=yes -o PasswordAuthentication=no)
           [ -f ~/.ssh/id_deploy ] && OPCIONES+=(-i ~/.ssh/id_deploy -o IdentitiesOnly=yes)
           ssh "${OPCIONES[@]}" "$USUARIO@$HOST" bash -se -- "$RUTA" <<'REMOTO'
           set -euo pipefail
