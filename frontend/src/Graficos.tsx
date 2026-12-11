@@ -75,7 +75,7 @@ function tarjetaGrafico(titulo: string, children: ReactNode) {
 
 export default function Graficos({ series }: { series: SerieDiaria[] }) {
   if (series.length === 0) {
-    return <p className="suave">Sin consumos en este periodo.</p>;
+    return null;
   }
 
   const acumulado = pivotar(series, 'acumulado');
@@ -90,7 +90,7 @@ export default function Graficos({ series }: { series: SerieDiaria[] }) {
     <section className="graficos">
       {tarjetaGrafico(
         'Gasto acumulado',
-        <ResponsiveContainer width="100%" height={280}>
+        <ResponsiveContainer width="100%" height={240}>
           <AreaChart data={acumulado.data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--borde)" vertical={false} />
             <XAxis dataKey="dia" tickFormatter={etiquetaDia} {...eje} minTickGap={16} />
@@ -117,7 +117,7 @@ export default function Graficos({ series }: { series: SerieDiaria[] }) {
       )}
       {tarjetaGrafico(
         'Gasto diario',
-        <ResponsiveContainer width="100%" height={280}>
+        <ResponsiveContainer width="100%" height={240}>
           <BarChart data={diario.data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--borde)" vertical={false} />
             <XAxis dataKey="dia" tickFormatter={etiquetaDia} {...eje} minTickGap={16} />

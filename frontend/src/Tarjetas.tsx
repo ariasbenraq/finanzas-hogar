@@ -48,7 +48,7 @@ function Bloque({
   verde?: boolean;
 }) {
   return (
-    <section className={verde ? 'tarjeta verde' : 'tarjeta'}>
+    <section className={verde ? 'tarjeta verde bloque' : 'tarjeta bloque'}>
       <h2>{titulo}</h2>
       {lineas.length === 0 ? (
         <p className="suave">Sin consumos en este periodo.</p>
@@ -67,9 +67,9 @@ function Bloque({
 // La proyección solo se muestra en el periodo actual (en los cerrados coincide con el total).
 export default function Tarjetas({ resumen }: { resumen: Resumen }) {
   return (
-    <div className="bloques">
+    <>
       <Bloque titulo="Tarjeta" lineas={resumen.tarjeta} actual={resumen.actual} />
       <Bloque titulo="Efectivo" lineas={resumen.efectivo} actual={resumen.actual} verde />
-    </div>
+    </>
   );
 }
