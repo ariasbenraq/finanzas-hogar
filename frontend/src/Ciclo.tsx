@@ -2,11 +2,49 @@ import { useState } from 'react';
 import { api, type Resumen } from './api';
 import { etiquetaPeriodo } from './format';
 
-// Cabecera del ciclo real de facturación: días del ciclo y cuántos faltan para pagar.
-// Permite mover el corte de este mes o aplicar un día de corte a todo el año.
-export default function Ciclo({ resumen, onCambio }: { resumen: Resumen; onCambio: () => void }) {
+// Resumen del ciclo de facturación: avance de días y cuánto falta para pagar.
+export default function Ciclo({ resumen }: { resumen: Resumen }) {
   const c = resumen.ciclo;
-  const [abierto, setAbierto] = useState(false);
+  const pct = c.dias_ciclo > 0 ? Math.min(100, (c.dias_transcurridos / c.dias_ciclo) * 100) : 0;
+  return (
+    <section className="tarjeta ciclo">
+      <div className="fila-cabecera">
+        <div>
+          <h2>Ciclo {etiquetaPeriodo(resumen.periodo)}</h2>
+          <p className="suave">
+            {etiquetaPeriodo(c.inicio)} → {etiquetaPeriodo(c.cierre)}
+          </p>
+        </div>
+        <span className={c.cerrado ? 'pildora' : 'pildora verde'}>{c.cerrado ? 'Cerrado' : 'En curso'}</span>
+      </div>
+      <div
+        className="barra-avance ciclo-barra"
+        role="progressbar"
+        aria-label="Días del ciclo"
+        aria-valuemin={0}
+        aria-valuemax={c.dias_ciclo}
+        aria-valuenow={c.dias_transcurridos}
+      >
+        <div className="barra-relleno" style={{ width: `${pct}%` }} />
+      </div>
+      <div className="presupuesto-pie">
+        <span className="suave">
+          Día {c.dias_transcurridos} de {c.dias_ciclo}
+        </span>
+        {c.pago && (
+          <span className="suave">
+            Pago {etiquetaPeriodo(c.pago)}
+            {!c.cerrado && c.dias_para_pago != null && ` · en ${c.dias_para_pago} días`}
+          </span>
+        )}
+      </div>
+    </section>
+  );
+}
+
+// Edición del corte del ciclo: solo este mes o un día fijo para todo el año.
+export function CicloEditor({ resumen, onCambio }: { resumen: Resumen; onCambio: () => void }) {
+  const c = resumen.ciclo;
   const [cierre, setCierre] = useState(c.cierre);
   const [pago, setPago] = useState(c.pago ?? '');
   const [dia, setDia] = useState(String(Number(c.cierre.slice(8, 10))));
@@ -30,100 +68,54 @@ export default function Ciclo({ resumen, onCambio }: { resumen: Resumen; onCambi
   const anio = Number(resumen.periodo.slice(0, 4));
 
   return (
-    <section className="tarjeta ciclo">
-      <div className="fila-cabecera">
-        <div>
-          <h2>Ciclo {etiquetaPeriodo(resumen.periodo)}</h2>
-          <p className="suave">
-            Consumos del {etiquetaPeriodo(c.inicio)} al {etiquetaPeriodo(c.cierre)} · {c.dias_ciclo} días
-          </p>
-        </div>
-        <span className={c.cerrado ? 'pildora' : 'pildora verde'}>
-          {c.cerrado ? 'Cerrado' : 'En curso'}
-        </span>
-      </div>
-      <dl className="detalle ciclo-datos">
-        <div>
-          <dt>Días transcurridos</dt>
-          <dd>
-            {c.dias_transcurridos}/{c.dias_ciclo}
-          </dd>
-        </div>
-        <div>
-          <dt>Cierre</dt>
-          <dd>{etiquetaPeriodo(c.cierre)}</dd>
-        </div>
-        {c.pago && (
-          <div>
-            <dt>Pago</dt>
-            <dd>
-              {etiquetaPeriodo(c.pago)}
-              {!c.cerrado && c.dias_para_pago != null && ` · faltan ${c.dias_para_pago} días`}
-            </dd>
-          </div>
-        )}
-      </dl>
-
-      <button
-        className="secundario"
-        onClick={() => {
-          setCierre(c.cierre);
-          setPago(c.pago ?? '');
-          setEstado(null);
-          setAbierto((a) => !a);
+    <section className="tarjeta">
+      <h2>Corte del ciclo {etiquetaPeriodo(resumen.periodo)}</h2>
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void ejecutar(() => api.cambiarCorte(resumen.periodo, cierre, pago || null), 'Corte de este mes actualizado');
         }}
       >
-        {abierto ? 'Ocultar corte' : 'Editar corte'}
-      </button>
-
-      {abierto && (
-        <>
-          <form
-            className="edicion-corte"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void ejecutar(() => api.cambiarCorte(resumen.periodo, cierre, pago || null), 'Corte de este mes actualizado');
-            }}
-          >
-            <label>
-              Cierre de este ciclo
-              <input type="date" value={cierre} onChange={(e) => setCierre(e.target.value)} required />
-            </label>
-            <label>
-              Pago
-              <input type="date" value={pago} onChange={(e) => setPago(e.target.value)} />
-            </label>
-            <button type="submit" disabled={ocupado || !cierre}>
-              Cambiar solo este mes
-            </button>
-          </form>
-          <form
-            className="edicion-corte"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const d = Number(dia);
-              if (!Number.isInteger(d) || d < 1 || d > 28) {
-                setEstado({ tipo: 'error', texto: 'El día de corte debe estar entre 1 y 28' });
-                return;
-              }
-              if (!window.confirm(`¿Cambiar el corte al día ${d} en los ciclos aún abiertos de ${anio}?`)) return;
-              void ejecutar(() => api.cambiarCorteAnio(anio, d), `Corte del año ${anio} actualizado`);
-            }}
-          >
-            <label>
-              Día de corte para todo {anio}
-              <input type="number" min={1} max={28} value={dia} onChange={(e) => setDia(e.target.value)} />
-            </label>
-            <button type="submit" className="secundario" disabled={ocupado}>
-              Aplicar a todo el año
-            </button>
-          </form>
-          {estado && (
-            <p className={estado.tipo === 'ok' ? 'suave' : 'error'} role={estado.tipo === 'error' ? 'alert' : undefined}>
-              {estado.texto}
-            </p>
-          )}
-        </>
+        <div className="fila-form">
+          <label>
+            Cierre
+            <input type="date" value={cierre} onChange={(e) => setCierre(e.target.value)} required />
+          </label>
+          <label>
+            Pago
+            <input type="date" value={pago} onChange={(e) => setPago(e.target.value)} />
+          </label>
+        </div>
+        <button type="submit" disabled={ocupado || !cierre}>
+          Cambiar solo este mes
+        </button>
+      </form>
+      <form
+        className="form separado"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const d = Number(dia);
+          if (!Number.isInteger(d) || d < 1 || d > 28) {
+            setEstado({ tipo: 'error', texto: 'El día de corte debe estar entre 1 y 28' });
+            return;
+          }
+          if (!window.confirm(`¿Cambiar el corte al día ${d} en los ciclos aún abiertos de ${anio}?`)) return;
+          void ejecutar(() => api.cambiarCorteAnio(anio, d), `Corte del año ${anio} actualizado`);
+        }}
+      >
+        <label>
+          Día de corte para todo {anio}
+          <input type="number" inputMode="numeric" min={1} max={28} value={dia} onChange={(e) => setDia(e.target.value)} />
+        </label>
+        <button type="submit" className="secundario" disabled={ocupado}>
+          Aplicar a todo el año
+        </button>
+      </form>
+      {estado && (
+        <p className={estado.tipo === 'ok' ? 'suave' : 'error'} role={estado.tipo === 'error' ? 'alert' : 'status'}>
+          {estado.texto}
+        </p>
       )}
     </section>
   );
