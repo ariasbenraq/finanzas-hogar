@@ -4,6 +4,7 @@ import {
   type Banco,
   type CategoriaGasto,
   type Diario,
+  type GastoCategorias,
   type Metodo,
   type Movimiento,
   type Periodo,
@@ -17,16 +18,19 @@ import EfectivoForm from './EfectivoForm';
 import Movimientos from './Movimientos';
 import Ajustes from './Ajustes';
 import Categorias from './Categorias';
+import Plan from './Plan';
+import AvisoPresupuesto from './AvisoPresupuesto';
 
 const TABS: { ruta: Ruta; texto: string; titulo: string; icono: string }[] = [
   { ruta: 'resumen', texto: 'Resumen', titulo: 'Resumen', icono: 'M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z' },
-  { ruta: 'registrar', texto: 'Registrar', titulo: 'Registrar gasto', icono: 'M12 5v14M5 12h14' },
   { ruta: 'movimientos', texto: 'Movimientos', titulo: 'Movimientos', icono: 'M4 6h16M4 12h16M4 18h10' },
+  { ruta: 'registrar', texto: 'Registrar', titulo: 'Registrar gasto', icono: 'M12 5v14M5 12h14' },
+  { ruta: 'plan', texto: 'Plan', titulo: 'Mi plan', icono: 'M12 3a9 9 0 109 9h-9V3zM16 3.5V8h4.5A9 9 0 0016 3.5z' },
   { ruta: 'categorias', texto: 'Categorías', titulo: 'Categorías', icono: 'M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 0h6v6h-6v-6z' },
   { ruta: 'ajustes', texto: 'Ajustes', titulo: 'Ajustes', icono: 'M12 15a3 3 0 100-6 3 3 0 000 6zm7.4-3a7.4 7.4 0 00-.1-1.2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 00-2-1.2L14.5 3h-4l-.4 2.6a7.6 7.6 0 00-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 000 2.4l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 002 1.2l.4 2.6h4l.4-2.6a7.6 7.6 0 002-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z' },
 ];
 
-// Contenedor de la app: carga los datos compartidos y reparte las cinco secciones.
+// Contenedor de la app: carga los datos compartidos y reparte las secciones.
 export default function Shell() {
   const [ruta, ir] = useRuta();
   const [metodos, setMetodos] = useState<Metodo[] | null>(null);
@@ -40,6 +44,7 @@ export default function Shell() {
   const [categorias, setCategorias] = useState<CategoriaGasto[]>([]);
   const [version, setVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [gasto, setGasto] = useState<GastoCategorias | null>(null);
   const [editando, setEditando] = useState<Movimiento | null>(null);
   const refrescar = () => setVersion((v) => v + 1);
 
@@ -64,6 +69,12 @@ export default function Shell() {
     api.metodos().then(setMetodos).catch((e: Error) => setError(e.message));
     api.categorias().then(setCategorias).catch((e: Error) => setError(e.message));
   }, [version]);
+
+  // Gasto del ciclo actual, para el aviso del Resumen. Si falla, simplemente no hay aviso.
+  useEffect(() => {
+    if (ruta !== 'resumen') return;
+    api.gastoCategorias('').then(setGasto).catch(() => setGasto(null));
+  }, [ruta, version]);
 
   // Lista de periodos; arranca en el actual (o en el más reciente si no hubiera).
   useEffect(() => {
@@ -123,7 +134,7 @@ export default function Shell() {
         <strong className="marca">Finanzas</strong>
         <h1 className="pagina-titulo">{titulo}</h1>
         <nav className="nav" aria-label="Secciones">
-          {TABS.map((t) => (
+          {TABS.filter((t) => t.ruta !== 'ajustes').map((t) => (
             <a
               key={t.ruta}
               href={`#/${t.ruta}`}
@@ -142,9 +153,25 @@ export default function Shell() {
             </a>
           ))}
         </nav>
+        <a
+          href="#/ajustes"
+          className={`engranaje ${ruta === 'ajustes' ? 'activo' : ''}`}
+          aria-label="Ajustes"
+          aria-current={ruta === 'ajustes' ? 'page' : undefined}
+        >
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d={TABS.find((t) => t.ruta === 'ajustes')!.icono} />
+          </svg>
+        </a>
       </header>
 
       <main className="contenido">
+        {ruta === 'resumen' && gasto && (
+          <div className="pagina aviso-resumen">
+            <AvisoPresupuesto datos={gasto} />
+          </div>
+        )}
+
         {ruta === 'resumen' && (
           <Dashboard
             selector={selector}
@@ -197,6 +224,8 @@ export default function Shell() {
             }}
           />
         )}
+
+        {ruta === 'plan' && <Plan metodos={activos} version={version} />}
 
         {ruta === 'categorias' && <Categorias metodos={activos} version={version} onCambio={refrescar} />}
 

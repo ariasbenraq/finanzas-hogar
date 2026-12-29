@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
 import { api, type CategoriaGastada, type GastoCategorias, type Metodo, type Periodo } from './api';
 import { dinero, moneda } from './format';
+import { AVISO } from './AvisoPresupuesto';
 import SelectorPeriodo from './SelectorPeriodo';
 
-const AVISO = 80; // porcentaje desde el que se avisa
-
-// Página de categorías: gasto del ciclo frente al límite de cada una (suma tarjetas y efectivo).
+// Página de categorías: gasto con tarjeta del ciclo frente al límite de cada una.
 export default function Categorias({
   metodos,
   version,
@@ -56,6 +55,7 @@ export default function Categorias({
 
   const asignado = datos?.categorias.reduce((s, c) => s + (c.limite ?? 0), 0) ?? 0;
   const gastado = (datos?.categorias.reduce((s, c) => s + c.gastado, 0) ?? 0) + (datos?.sin_categoria.gastado ?? 0);
+  const efectivo = (datos?.categorias.reduce((s, c) => s + c.efectivo, 0) ?? 0) + (datos?.sin_categoria.efectivo ?? 0);
   const presupuesto = datos?.presupuesto ?? null;
   const libre = presupuesto == null ? null : Math.round((presupuesto - asignado) * 100) / 100;
 
@@ -63,7 +63,7 @@ export default function Categorias({
     <div className="pagina">
       {periodos && datos && <SelectorPeriodo periodos={periodos} valor={datos.periodo} onChange={setPeriodo} />}
       {error && (
-        <p className="error" role="alert">
+        <p className="error error-fijo" role="alert">
           {error}
         </p>
       )}
@@ -75,8 +75,9 @@ export default function Categorias({
             <h2>Resumen del ciclo</h2>
             <p className="presupuesto-cifras">
               <strong>{dinero(gastado, 'S')}</strong>
-              <span className="suave"> gastado{presupuesto != null && ` de ${dinero(presupuesto, 'S')}`}</span>
+              <span className="suave"> gastado con tarjeta{presupuesto != null && ` de ${dinero(presupuesto, 'S')}`}</span>
             </p>
+            {efectivo > 0 && <p className="suave">Aparte, en efectivo y Plin: {dinero(efectivo, 'S')}</p>}
             <p className="suave">Límites asignados: {dinero(asignado, 'S')}</p>
             {libre != null && (
               <p className={libre < 0 ? 'error' : 'suave'}>
@@ -123,7 +124,7 @@ export default function Categorias({
   );
 }
 
-function Avance({ gastado, limite, clave }: { gastado: number; limite: number | null; clave: 'S' | 'D' }) {
+export function Avance({ gastado, limite, clave }: { gastado: number; limite: number | null; clave: 'S' | 'D' }) {
   if (limite == null) {
     return gastado > 0 ? <span className="suave">{dinero(gastado, clave)} · sin límite</span> : null;
   }
@@ -172,8 +173,8 @@ function Fila({
     if (limite === undefined || limiteUsd === undefined || !nombre.trim()) return setInvalido(true);
     setInvalido(false);
     const ok = await ejecutar(async () => {
-      if (nombre.trim() !== c.nombre) await api.renombrarCategoria(c.id, nombre.trim());
       await api.guardarLimite(c.id, limite, limiteUsd);
+      if (nombre.trim() !== c.nombre) await api.renombrarCategoria(c.id, nombre.trim());
     });
     if (ok) setEditando(false);
   }

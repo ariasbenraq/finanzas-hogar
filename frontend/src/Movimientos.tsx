@@ -145,6 +145,7 @@ export default function Movimientos({ metodo, selector, periodos, periodo, onPer
                       </option>
                     ))}
                   </select>
+                  {m.categoria_automatica && <span className="pildora gris">automática</span>}
                   {m.manual && (
                     <div className="acciones-fila">
                       <button className="secundario" onClick={() => onEditar(m)}>
