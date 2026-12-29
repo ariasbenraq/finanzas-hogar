@@ -27,6 +27,43 @@ export class GestionService {
     return rows as { id: number; nombre: string }[];
   }
 
+  // Gasto del ciclo por categoría (todas las tarjetas y el efectivo) junto a sus límites.
+  async gastoCategorias(pedido?: string) {
+    const periodo = pedido ?? (await this.consumos.periodoActual((await this.consumos.ambito()).metodo));
+    const [{ rows: categorias }, { rows: sin }, { rows: config }] = await Promise.all([
+      this.pg.query(
+        `SELECT k.id, k.nombre, k.limite::float8 AS limite, k.limite_usd::float8 AS limite_usd,
+                COALESCE(SUM(m.monto) FILTER (WHERE m.moneda = 'S'), 0)::float8 AS gastado,
+                COALESCE(SUM(m.monto) FILTER (WHERE m.moneda = 'D'), 0)::float8 AS gastado_usd
+           FROM app.categorias k
+           LEFT JOIN (app.consumo_categoria cc
+                      JOIN app.v_movimientos m ON m.clave = cc.movimiento_clave AND m.periodo = $1::date)
+             ON cc.categoria_id = k.id
+          GROUP BY k.id ORDER BY lower(k.nombre)`,
+        [periodo],
+      ),
+      this.pg.query(
+        `SELECT COALESCE(SUM(m.monto) FILTER (WHERE m.moneda = 'S'), 0)::float8 AS gastado,
+                COALESCE(SUM(m.monto) FILTER (WHERE m.moneda = 'D'), 0)::float8 AS gastado_usd
+           FROM app.v_movimientos m
+           LEFT JOIN app.consumo_categoria cc ON cc.movimiento_clave = m.clave
+          WHERE m.periodo = $1::date AND cc.categoria_id IS NULL`,
+        [periodo],
+      ),
+      this.pg.query(`SELECT valor::float8 AS monto FROM app.config WHERE clave = 'presupuesto_tarjeta_soles'`),
+    ]);
+    return { periodo, presupuesto: config[0]?.monto ?? null, categorias, sin_categoria: sin[0] };
+  }
+
+  async guardarLimite(id: number, limite: number | null, limiteUsd: number | null) {
+    const { rowCount } = await this.pg.query(
+      `UPDATE app.categorias SET limite = $2, limite_usd = $3 WHERE id = $1`,
+      [id, limite, limiteUsd],
+    );
+    if (!rowCount) throw new NotFoundException('categoría no encontrada');
+    return { ok: true };
+  }
+
   private async existeNombre(nombre: string, exceptoId: number | null) {
     const { rows } = await this.pg.query(
       `SELECT 1 FROM app.categorias WHERE lower(btrim(nombre)) = lower($1) AND ($2::int IS NULL OR id <> $2)`,

@@ -16,15 +16,17 @@ import Dashboard from './Dashboard';
 import EfectivoForm from './EfectivoForm';
 import Movimientos from './Movimientos';
 import Ajustes from './Ajustes';
+import Categorias from './Categorias';
 
 const TABS: { ruta: Ruta; texto: string; titulo: string; icono: string }[] = [
   { ruta: 'resumen', texto: 'Resumen', titulo: 'Resumen', icono: 'M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z' },
   { ruta: 'registrar', texto: 'Registrar', titulo: 'Registrar gasto', icono: 'M12 5v14M5 12h14' },
   { ruta: 'movimientos', texto: 'Movimientos', titulo: 'Movimientos', icono: 'M4 6h16M4 12h16M4 18h10' },
+  { ruta: 'categorias', texto: 'Categorías', titulo: 'Categorías', icono: 'M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 0h6v6h-6v-6z' },
   { ruta: 'ajustes', texto: 'Ajustes', titulo: 'Ajustes', icono: 'M12 15a3 3 0 100-6 3 3 0 000 6zm7.4-3a7.4 7.4 0 00-.1-1.2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 00-2-1.2L14.5 3h-4l-.4 2.6a7.6 7.6 0 00-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 000 2.4l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 002 1.2l.4 2.6h4l.4-2.6a7.6 7.6 0 002-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z' },
 ];
 
-// Contenedor de la app: carga los datos compartidos y reparte las cuatro secciones.
+// Contenedor de la app: carga los datos compartidos y reparte las cinco secciones.
 export default function Shell() {
   const [ruta, ir] = useRuta();
   const [metodos, setMetodos] = useState<Metodo[] | null>(null);
@@ -196,6 +198,8 @@ export default function Shell() {
           />
         )}
 
+        {ruta === 'categorias' && <Categorias metodos={activos} version={version} onCambio={refrescar} />}
+
         {ruta === 'ajustes' && (
           <Ajustes
             metodos={metodos ?? []}
@@ -205,7 +209,6 @@ export default function Shell() {
             resumen={resumen}
             banco={banco}
             onBanco={setBanco}
-            categorias={categorias}
             onCambio={refrescar}
           />
         )}

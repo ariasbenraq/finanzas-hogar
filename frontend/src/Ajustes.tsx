@@ -1,10 +1,9 @@
 import type { ReactNode } from 'react';
-import type { Banco, CategoriaGasto, Metodo, Presupuesto, Resumen } from './api';
+import type { Banco, Metodo, Presupuesto, Resumen } from './api';
 import { useAuth } from './auth';
 import { CicloEditor } from './Ciclo';
 import { BancoForm } from './Banco';
 import { PresupuestoGlobalForm } from './Presupuesto';
-import Categorias from './Categorias';
 import MetodosPago from './MetodosPago';
 
 interface Props {
@@ -15,18 +14,16 @@ interface Props {
   banco: Banco | null;
   onBanco: (b: Banco) => void;
   global: Presupuesto | null;
-  categorias: CategoriaGasto[];
   onCambio: () => void;
 }
 
 export default function Ajustes(props: Props) {
-  const { metodos, selector, metodo, resumen, banco, onBanco, global, categorias, onCambio } = props;
+  const { metodos, selector, metodo, resumen, banco, onBanco, global, onCambio } = props;
   const { email, logout } = useAuth();
   return (
     <div className="pagina">
       <MetodosPago metodos={metodos} onCambio={onCambio} />
       {global && <PresupuestoGlobalForm key={global.monto ?? 'sin'} actual={global.monto} onCambio={onCambio} />}
-      <Categorias categorias={categorias} onCambio={onCambio} />
 
       <h2 className="nota-seccion">Corte y datos del banco</h2>
       {selector}
