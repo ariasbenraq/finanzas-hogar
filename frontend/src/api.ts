@@ -160,6 +160,20 @@ export interface CategoriaGasto {
   nombre: string;
 }
 
+export interface CategoriaGastada extends CategoriaGasto {
+  limite: number | null;
+  limite_usd: number | null;
+  gastado: number;
+  gastado_usd: number;
+}
+
+export interface GastoCategorias {
+  periodo: string;
+  presupuesto: number | null;
+  categorias: CategoriaGastada[];
+  sin_categoria: { gastado: number; gastado_usd: number };
+}
+
 export interface Movimiento {
   clave: string; // 'c:<id>' consumo, 'e:<id>' efectivo manual
   manual: boolean;
@@ -281,6 +295,13 @@ export const api = {
       body: '{}',
     }),
   categorias: () => request<CategoriaGasto[]>('/categorias'),
+  gastoCategorias: (periodo: string) =>
+    request<GastoCategorias>(`/categorias/gasto?periodo=${encodeURIComponent(periodo)}`),
+  guardarLimite: (id: number, limite: number | null, limiteUsd: number | null) =>
+    request<{ ok: boolean }>(`/categorias/${id}/limite`, {
+      method: 'PUT',
+      body: JSON.stringify({ limite, limite_usd: limiteUsd }),
+    }),
   crearCategoria: (nombre: string) =>
     request<CategoriaGasto>('/categorias', { method: 'POST', body: JSON.stringify({ nombre }) }),
   renombrarCategoria: (id: number, nombre: string) =>

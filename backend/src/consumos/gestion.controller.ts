@@ -8,6 +8,7 @@ import {
   ParseIntPipe,
   Post,
   Put,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard.js';
@@ -29,6 +30,16 @@ function fechaValida(v: unknown, campo: string): string {
     throw new BadRequestException(`${campo} inválida (usa AAAA-MM-DD)`);
   }
   return v;
+}
+
+// null o vacío quita el límite.
+function limiteValido(v: unknown): number | null {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Math.round(Number(v) * 100) / 100;
+  if (!Number.isFinite(n) || n <= 0 || n >= 1e10) {
+    throw new BadRequestException('el límite debe ser un número mayor a 0');
+  }
+  return n;
 }
 
 function metodoId(body: Record<string, unknown>): number {
@@ -78,6 +89,19 @@ export class GestionController {
   @Get('categorias')
   categorias() {
     return this.svc.categorias();
+  }
+
+  @Get('categorias/gasto')
+  gastoCategorias(@Query('periodo') periodo?: string) {
+    if (periodo && !/^\d{4}-\d{2}-25$/.test(periodo)) {
+      throw new BadRequestException('periodo inválido (usa AAAA-MM-25)');
+    }
+    return this.svc.gastoCategorias(periodo || undefined);
+  }
+
+  @Put('categorias/:id/limite')
+  guardarLimite(@Param('id', ParseIntPipe) id: number, @Body() body: Record<string, unknown>) {
+    return this.svc.guardarLimite(id, limiteValido(body?.limite), limiteValido(body?.limite_usd));
   }
 
   @Post('categorias')

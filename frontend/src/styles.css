@@ -162,7 +162,7 @@ button.icono { width: 44px; padding: 0; font-size: 1.4rem; line-height: 1; }
   bottom: 0;
   z-index: 30;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   background: var(--superficie);
   border-top: 1px solid var(--borde);
   padding-bottom: env(safe-area-inset-bottom);
@@ -343,11 +343,13 @@ button.icono { width: 44px; padding: 0; font-size: 1.4rem; line-height: 1; }
 
 /* ---------- Ajustes ---------- */
 .lista-categorias { list-style: none; padding: 0; margin: .5rem 0 1rem; display: grid; gap: .5rem; }
-.lista-categorias li { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; padding-bottom: .5rem; border-bottom: 1px solid var(--borde); }
+.lista-categorias li { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; padding-bottom: .5rem; border-bottom: 1px solid var(--borde); }
 .lista-categorias li:last-child { border-bottom: 0; }
-.lista-categorias li > span { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; }
-.lista-categorias form { display: flex; gap: .5rem; flex-wrap: wrap; width: 100%; }
-.lista-categorias form input { flex: 1 1 10rem; width: auto; min-width: 0; }
+.categoria-cabecera { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; min-height: 40px; }
+.categoria-cabecera > span { min-width: 0; overflow-wrap: anywhere; }
+.lista-categorias form { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; }
+.avance.aviso .barra-relleno { background: #d97706; }
+.avance.excedido .barra-relleno { background: var(--error); }
 .lista-categorias button { min-height: 40px; padding: .4rem .8rem; font-size: .875rem; }
 .nueva-categoria { display: flex; gap: .5rem; }
 .nueva-categoria input { flex: 1; width: auto; min-width: 0; }
