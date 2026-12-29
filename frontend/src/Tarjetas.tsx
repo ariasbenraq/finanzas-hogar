@@ -36,40 +36,23 @@ function TarjetaMoneda({ linea, actual }: { linea: ResumenLinea; actual: boolean
   );
 }
 
-function Bloque({
-  titulo,
-  lineas,
-  actual,
-  verde = false,
-}: {
-  titulo: string;
-  lineas: ResumenLinea[];
-  actual: boolean;
-  verde?: boolean;
-}) {
-  return (
-    <section className={verde ? 'tarjeta verde' : 'tarjeta'}>
-      <h2>{titulo}</h2>
-      {lineas.length === 0 ? (
-        <p className="suave">Sin consumos en este periodo.</p>
-      ) : (
-        <div className="monedas">
-          {lineas.map((l) => (
-            <TarjetaMoneda key={l.moneda} linea={l} actual={actual} />
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
-// Tarjetas del periodo: una por categoría (tarjeta/efectivo) y moneda.
+// Totales del periodo, una ficha por moneda.
 // La proyección solo se muestra en el periodo actual (en los cerrados coincide con el total).
-export default function Tarjetas({ resumen }: { resumen: Resumen }) {
+export default function Tarjetas({ resumen, titulo, verde = false }: { resumen: Resumen; titulo: string; verde?: boolean }) {
   return (
     <div className="bloques">
-      <Bloque titulo="Tarjeta" lineas={resumen.tarjeta} actual={resumen.actual} />
-      <Bloque titulo="Efectivo" lineas={resumen.efectivo} actual={resumen.actual} verde />
+      <section className={verde ? 'tarjeta verde' : 'tarjeta'}>
+        <h2>{titulo}</h2>
+        {resumen.lineas.length === 0 ? (
+          <p className="suave">Sin consumos en este periodo.</p>
+        ) : (
+          <div className="monedas">
+            {resumen.lineas.map((l) => (
+              <TarjetaMoneda key={l.moneda} linea={l} actual={resumen.actual} />
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

@@ -16,6 +16,8 @@ services:
       DATABASE_URL: postgres://dashboard_app:${DB_PASSWORD}@datagastos_db:5432/consumos
       REDIS_URL: redis://redis:6379
       PORT: "3000"
+      # Token que n8n envía a POST /api/ingesta (vacío = ingesta deshabilitada).
+      INGESTA_TOKEN: ${INGESTA_TOKEN:-}
       NODE_ENV: production
     depends_on: [redis]
     networks: [interna, datos]

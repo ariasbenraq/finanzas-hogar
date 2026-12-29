@@ -31,6 +31,12 @@ function fechaValida(v: unknown, campo: string): string {
   return v;
 }
 
+function metodoId(body: Record<string, unknown>): number {
+  const id = Number(body?.metodo_id);
+  if (!Number.isInteger(id)) throw new BadRequestException('metodo_id inválido');
+  return id;
+}
+
 function efectivoValido(body: Record<string, unknown>): EfectivoDatos {
   const fecha = body?.fecha;
   if (typeof fecha !== 'string' || !FECHA_HORA.test(fecha) || Number.isNaN(Date.parse(`${fecha}:00Z`))) {
@@ -120,10 +126,10 @@ export class GestionController {
     const anio = Number(body?.anio);
     const dia = Number(body?.dia_corte);
     if (!Number.isInteger(anio) || anio < 2020 || anio > 2100) throw new BadRequestException('año inválido');
-    if (!Number.isInteger(dia) || dia < 1 || dia > 28) {
-      throw new BadRequestException('dia_corte debe ser un entero entre 1 y 28');
+    if (!Number.isInteger(dia) || dia < 1 || dia > 31) {
+      throw new BadRequestException('dia_corte debe ser un entero entre 1 y 31');
     }
-    return this.svc.cambiarCorteAnio(anio, dia);
+    return this.svc.cambiarCorteAnio(metodoId(body), anio, dia);
   }
 
   @Put('ciclos/:periodo')
@@ -132,6 +138,6 @@ export class GestionController {
     const cierre = fechaValida(body?.cierre, 'cierre');
     const pago = body?.pago ? fechaValida(body.pago, 'pago') : null;
     if (pago && pago < cierre) throw new BadRequestException('el pago no puede ser anterior al cierre');
-    return this.svc.cambiarCorte(periodo, cierre, pago);
+    return this.svc.cambiarCorte(metodoId(body), periodo, cierre, pago);
   }
 }

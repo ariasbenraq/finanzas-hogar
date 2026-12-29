@@ -16,7 +16,7 @@ export interface ResumenLinea {
   dias_transcurridos: number;
 }
 
-// Ciclo real de facturación (BCP) del periodo.
+// Ciclo real de facturación del periodo.
 export interface Ciclo {
   inicio: string;
   cierre: string;
@@ -47,9 +47,8 @@ export interface Resumen {
   periodo: string;
   actual: boolean;
   ciclo: Ciclo;
-  tarjeta: ResumenLinea[];
-  efectivo: ResumenLinea[];
-  presupuesto: Presupuesto;
+  lineas: ResumenLinea[];
+  presupuesto: Presupuesto | null; // null en la vista de efectivo
   gastos_categoria?: GastoPorCategoria[];
 }
 
@@ -60,14 +59,81 @@ export interface BancoMoneda {
   linea_total: number | null;
   consumido: number | null;
   disponible: number | null;
-  actualizado_en: string;
+  actualizado_en: string | null;
 }
 
 export interface Banco {
   monedas: BancoMoneda[];
 }
 
-export type BancoDatos = Omit<BancoMoneda, 'actualizado_en'>;
+export type BancoDatos = Omit<BancoMoneda, 'actualizado_en' | 'linea_total'> & { metodo_id: number };
+
+export type CampoEtiqueta = 'establecimiento' | 'monto' | 'fecha' | 'hora' | 'tarjeta' | 'operacion' | 'moneda';
+
+// Cómo leer el correo de consumo de una tarjeta.
+export interface Formato {
+  remitente: string;
+  asunto: string;
+  etiquetas: Partial<Record<CampoEtiqueta, string>>;
+  decimal: '.' | ',';
+  monedas: { S: string[]; D: string[] };
+  moneda_defecto: 'S' | 'D';
+}
+
+export interface MetodoDatos {
+  nombre: string;
+  banco: string;
+  tipo: 'credito' | 'debito';
+  ultimos4: string | null;
+  linea_credito: number | null;
+  moneda_linea: 'S' | 'D';
+  dia_corte: number;
+  pago_modo: 'dia' | 'dias';
+  pago_valor: number;
+  presupuesto: number | null;
+  color: string;
+  activo: boolean;
+  formato: Formato | null;
+}
+
+export interface Metodo extends MetodoDatos {
+  id: number;
+  lectura: 'externa' | 'correo'; // externa: la carga n8n directamente
+  es_principal: boolean;
+}
+
+export interface Lectura {
+  establecimiento: string | null;
+  monto: number | null;
+  moneda: 'S' | 'D';
+  fecha: string | null;
+  ultimos4: string | null;
+  operacion: string | null;
+  errores: string[];
+}
+
+export interface PruebaFormato {
+  sugerencias: Partial<Record<CampoEtiqueta, string>>;
+  lectura: Lectura | null;
+  problema: string | null;
+}
+
+export interface CicloPrevisto {
+  periodo: string;
+  inicio: string;
+  cierre: string;
+  pago: string;
+}
+
+export interface Notificacion {
+  id: number;
+  remitente: string;
+  asunto: string;
+  texto: string | null; // solo se conserva en los que fallaron
+  estado: 'ignorado' | 'error';
+  detalle: string | null;
+  recibido: string;
+}
 
 // Serie diaria de una categoría y moneda (un punto por día del periodo).
 export interface PuntoDiario {
@@ -172,26 +238,48 @@ export const api = {
       body: JSON.stringify({ email, password }),
     }),
   logout: () => request<{ ok: boolean }>('/auth/logout', { method: 'POST', body: '{}' }),
-  periodos: () => request<Periodo[]>('/periodos'),
-  resumen: (periodo: string) => request<Resumen>(`/resumen?periodo=${encodeURIComponent(periodo)}`),
-  diario: (periodo: string) => request<Diario>(`/diario?periodo=${encodeURIComponent(periodo)}`),
+  periodos: (metodo: string) => request<Periodo[]>(`/periodos?metodo=${metodo}`),
+  resumen: (metodo: string, periodo: string) =>
+    request<Resumen>(`/resumen?metodo=${metodo}&periodo=${encodeURIComponent(periodo)}`),
+  diario: (metodo: string, periodo: string) =>
+    request<Diario>(`/diario?metodo=${metodo}&periodo=${encodeURIComponent(periodo)}`),
   movimientos: (opts: {
+    metodo: string;
     periodo: string;
-    categoria?: string | null;
     categoriaId?: string | null;
     limit?: number;
     offset?: number;
   }) => {
-    const q = new URLSearchParams({ periodo: opts.periodo });
-    if (opts.categoria) q.set('categoria', opts.categoria);
+    const q = new URLSearchParams({ metodo: opts.metodo, periodo: opts.periodo });
     if (opts.categoriaId) q.set('categoria_id', opts.categoriaId);
     if (opts.limit != null) q.set('limit', String(opts.limit));
     if (opts.offset != null) q.set('offset', String(opts.offset));
     return request<MovimientosPagina>(`/movimientos?${q}`);
   },
-  banco: () => request<Banco>('/banco'),
+  presupuestoGlobal: (periodo: string) =>
+    request<Presupuesto>(`/presupuesto-global?periodo=${encodeURIComponent(periodo)}`),
+  guardarPresupuestoGlobal: (monto: number) =>
+    request<{ ok: boolean }>('/presupuesto-global', { method: 'PUT', body: JSON.stringify({ monto }) }),
+  banco: (metodo: string) => request<Banco>(`/banco?metodo=${metodo}`),
   guardarBanco: (datos: BancoDatos) =>
     request<Banco>('/banco', { method: 'PUT', body: JSON.stringify(datos) }),
+  metodos: () => request<Metodo[]>('/metodos'),
+  crearMetodo: (d: MetodoDatos) => request<Metodo>('/metodos', { method: 'POST', body: JSON.stringify(d) }),
+  actualizarMetodo: (id: number, d: MetodoDatos) =>
+    request<Metodo>(`/metodos/${id}`, { method: 'PUT', body: JSON.stringify(d) }),
+  eliminarMetodo: (id: number) => request<{ ok: boolean }>(`/metodos/${id}`, { method: 'DELETE' }),
+  probarFormato: (texto: string, formato: Formato) =>
+    request<PruebaFormato>('/metodos/probar-formato', { method: 'POST', body: JSON.stringify({ texto, formato }) }),
+  vistaCiclos: (diaCorte: number, pagoModo: string, pagoValor: number) =>
+    request<CicloPrevisto[]>(
+      `/metodos/vista-ciclos?dia_corte=${diaCorte}&pago_modo=${pagoModo}&pago_valor=${pagoValor}`,
+    ),
+  notificaciones: () => request<Notificacion[]>('/notificaciones'),
+  reprocesar: (id: number) =>
+    request<{ estado: string; detalle: string | null }>(`/notificaciones/${id}/reprocesar`, {
+      method: 'POST',
+      body: '{}',
+    }),
   categorias: () => request<CategoriaGasto[]>('/categorias'),
   crearCategoria: (nombre: string) =>
     request<CategoriaGasto>('/categorias', { method: 'POST', body: JSON.stringify({ nombre }) }),
@@ -208,11 +296,14 @@ export const api = {
   actualizarEfectivo: (id: number, d: EfectivoDatos) =>
     request<{ id: number }>(`/efectivo/${id}`, { method: 'PUT', body: JSON.stringify(d) }),
   eliminarEfectivo: (id: number) => request<{ ok: boolean }>(`/efectivo/${id}`, { method: 'DELETE' }),
-  cambiarCorte: (periodo: string, cierre: string, pago: string | null) =>
-    request<{ ok: boolean }>(`/ciclos/${periodo}`, { method: 'PUT', body: JSON.stringify({ cierre, pago }) }),
-  cambiarCorteAnio: (anio: number, diaCorte: number) =>
+  cambiarCorte: (metodoId: number, periodo: string, cierre: string, pago: string | null) =>
+    request<{ ok: boolean }>(`/ciclos/${periodo}`, {
+      method: 'PUT',
+      body: JSON.stringify({ metodo_id: metodoId, cierre, pago }),
+    }),
+  cambiarCorteAnio: (metodoId: number, anio: number, diaCorte: number) =>
     request<{ ok: boolean; ciclos_actualizados: number }>('/ciclos/anio', {
       method: 'PUT',
-      body: JSON.stringify({ anio, dia_corte: diaCorte }),
+      body: JSON.stringify({ metodo_id: metodoId, anio, dia_corte: diaCorte }),
     }),
 };

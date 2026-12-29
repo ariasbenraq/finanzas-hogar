@@ -5,24 +5,19 @@ import EfectivoForm from './EfectivoForm';
 
 const PAGINA = 25;
 
-const OPCIONES = [
-  { valor: '', texto: 'Todas' },
-  { valor: 'tarjeta', texto: 'Tarjeta' },
-  { valor: 'efectivo', texto: 'Efectivo' },
-];
-
 export default function Movimientos({
+  metodo,
   periodo,
   version,
   categorias,
   onCambio,
 }: {
+  metodo: string; // id de tarjeta o 'efectivo'
   periodo: string;
   version: number;
   categorias: CategoriaGasto[];
   onCambio: () => void;
 }) {
-  const [categoria, setCategoria] = useState('');
   const [categoriaId, setCategoriaId] = useState('');
   const [formAbierto, setFormAbierto] = useState(false);
   const [editando, setEditando] = useState<Movimiento | null>(null);
@@ -42,8 +37,8 @@ export default function Movimientos({
     setError(null);
     api
       .movimientos({
+        metodo,
         periodo,
-        categoria: categoria || null,
         categoriaId: categoriaId || null,
         limit: PAGINA,
         offset: pagina * PAGINA,
@@ -53,7 +48,7 @@ export default function Movimientos({
     return () => {
       vigente = false;
     };
-  }, [periodo, categoria, categoriaId, pagina, version]);
+  }, [metodo, periodo, categoriaId, pagina, version]);
 
   async function asignar(m: Movimiento, valor: string) {
     setErrorAccion(null);
@@ -84,22 +79,6 @@ export default function Movimientos({
         <h2>Movimientos</h2>
         <div className="filtro">
           <label>
-            <span className="suave">Categoría</span>
-            <select
-              value={categoria}
-              onChange={(e) => {
-                setCategoria(e.target.value);
-                setPagina(0);
-              }}
-            >
-              {OPCIONES.map((o) => (
-                <option key={o.valor} value={o.valor}>
-                  {o.texto}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
             <span className="suave">Clasificación</span>
             <select
               value={categoriaId}
@@ -118,14 +97,16 @@ export default function Movimientos({
             </select>
           </label>
           {datos && <span className="suave">{datos.total} movimientos</span>}
-          <button
-            onClick={() => {
-              setEditando(null);
-              setFormAbierto(true);
-            }}
-          >
-            + Gasto en efectivo
-          </button>
+          {metodo === 'efectivo' && (
+            <button
+              onClick={() => {
+                setEditando(null);
+                setFormAbierto(true);
+              }}
+            >
+              + Gasto en efectivo
+            </button>
+          )}
         </div>
       </div>
 

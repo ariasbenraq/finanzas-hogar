@@ -1,0 +1,163 @@
+{
+  "name": "Finanzas - ingesta de consumos",
+  "nodes": [
+    {
+      "id": "1",
+      "name": "Cada 5 minutos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "2",
+      "name": "Filtros de la app",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "url": "http://finanzas-api:3000/api/ingesta/filtros",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      }
+    },
+    {
+      "id": "3",
+      "name": "Hay remitentes",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c",
+              "leftValue": "={{ $json.consulta }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4",
+      "name": "Buscar correos",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "operation": "getAll",
+        "returnAll": true,
+        "simple": false,
+        "filters": {
+          "q": "={{ $json.consulta }} newer_than:7d"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "5",
+      "name": "Enviar a la app",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://finanzas-api:3000/api/ingesta",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  mensaje_id: $json.id,\n  remitente: $json.from.value[0].address,\n  asunto: $json.subject,\n  texto: String($json.html || $json.text || '').replace(/<style[\\s\\S]*?<\\/style>/gi, '').slice(0, 60000)\n}) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Cada 5 minutos": {
+      "main": [
+        [
+          {
+            "node": "Filtros de la app",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filtros de la app": {
+      "main": [
+        [
+          {
+            "node": "Hay remitentes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hay remitentes": {
+      "main": [
+        [
+          {
+            "node": "Buscar correos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar correos": {
+      "main": [
+        [
+          {
+            "node": "Enviar a la app",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

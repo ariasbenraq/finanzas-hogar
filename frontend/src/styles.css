@@ -372,3 +372,22 @@ button.peligro:hover:not(:disabled) { filter: brightness(.96); }
 .pildora.gris { background: var(--fondo); color: var(--suave); border: 1px solid var(--borde); }
 .edicion-corte { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-top: .75rem; }
 .edicion-corte label { display: grid; }
+
+/* Pestañas, selector de método y configuración */
+.pestanas { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+.pestanas button { padding: .4rem .9rem; }
+.punto { display: inline-block; width: .65rem; height: .65rem; border-radius: 999px; margin-right: .4rem; }
+.configuracion { display: grid; gap: 1.25rem; }
+.lista-metodos { list-style: none; padding: 0; margin: .75rem 0; display: grid; gap: .5rem; }
+.lista-metodos li { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.lista-metodos .acciones-fila { margin-left: auto; }
+.metodo-form { display: grid; gap: .9rem; }
+.metodo-form fieldset { border: 1px solid var(--borde); border-radius: 10px; padding: .9rem; display: grid; gap: .75rem; min-width: 0; }
+.metodo-form legend { font-weight: 600; padding: 0 .4rem; }
+.rejilla { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .75rem; align-items: end; }
+.metodo-form textarea {
+  font: .85rem ui-monospace, monospace; padding: .65rem .75rem; border: 1px solid var(--borde);
+  border-radius: 8px; background: var(--superficie); color: var(--texto); resize: vertical;
+}
+.rejilla > label { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.rejilla input:not([type='color']), .rejilla select { width: 100%; min-width: 0; }
