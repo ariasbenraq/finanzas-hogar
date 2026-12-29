@@ -1,15 +1,16 @@
-import type { Presupuesto as PresupuestoDatos } from './api';
+import { useState } from 'react';
+import { api, type Presupuesto as PresupuestoDatos } from './api';
 import { dinero } from './format';
 
-// Barra de presupuesto de la tarjeta (soles). Marca el avance real y la proyección del ciclo.
-export default function Presupuesto({ datos }: { datos: PresupuestoDatos }) {
+// Barra de presupuesto (soles). Marca el avance real y la proyección del ciclo.
+export default function Presupuesto({ titulo, datos }: { titulo: string; datos: PresupuestoDatos }) {
   if (datos.monto == null || datos.monto <= 0) return null;
   const pct = Math.min(100, datos.porcentaje ?? 0);
   const pctProy = Math.min(100, (datos.proyeccion / datos.monto) * 100);
   return (
     <section className={`tarjeta presupuesto ${datos.excedido ? 'excedido' : ''}`}>
       <div className="fila-cabecera">
-        <h2>Presupuesto tarjeta (S/)</h2>
+        <h2>{titulo}</h2>
         <span className={datos.excedido ? 'pildora rojo' : 'pildora verde'}>
           {datos.excedido ? 'Proyección excedida' : 'Dentro del presupuesto'}
         </span>
@@ -28,6 +29,47 @@ export default function Presupuesto({ datos }: { datos: PresupuestoDatos }) {
           Proyección {dinero(datos.proyeccion, datos.moneda)} ({Math.round((datos.proyeccion / datos.monto) * 100)}%)
         </span>
       </div>
+    </section>
+  );
+}
+
+export function PresupuestoGlobalForm({ actual, onCambio }: { actual: number | null; onCambio: () => void }) {
+  const [valor, setValor] = useState(actual == null ? '' : String(actual));
+  const [estado, setEstado] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
+
+  async function guardar() {
+    const n = Number(valor.replace(',', '.'));
+    if (!valor.trim() || !Number.isFinite(n) || n < 0) return setEstado({ tipo: 'error', texto: 'Ingresa un monto válido' });
+    try {
+      await api.guardarPresupuestoGlobal(n);
+      setEstado({ tipo: 'ok', texto: 'Presupuesto guardado' });
+      onCambio();
+    } catch (e) {
+      setEstado({ tipo: 'error', texto: (e as Error).message });
+    }
+  }
+
+  return (
+    <section className="tarjeta">
+      <h2>Presupuesto global de tarjetas</h2>
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void guardar();
+        }}
+      >
+        <label>
+          Monto mensual (S/)
+          <input inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} />
+        </label>
+        {estado && (
+          <p className={estado.tipo === 'ok' ? 'suave' : 'error'} role="status">
+            {estado.texto}
+          </p>
+        )}
+        <button type="submit">Guardar presupuesto</button>
+      </form>
     </section>
   );
 }

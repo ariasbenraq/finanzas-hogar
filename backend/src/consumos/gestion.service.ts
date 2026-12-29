@@ -1,6 +1,7 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { Pool } from 'pg';
 import { PG } from '../infra.module.js';
+import { MetodosService } from '../metodos/metodos.service.js';
 import { ConsumosService } from './consumos.service.js';
 
 export interface EfectivoDatos {
@@ -17,6 +18,7 @@ export class GestionService {
   constructor(
     @Inject(PG) private pg: Pool,
     private consumos: ConsumosService,
+    private metodos: MetodosService,
   ) {}
 
   // ---------- Categorías ----------
@@ -61,7 +63,7 @@ export class GestionService {
   }
 
   async asignarCategoria(clave: string, categoriaId: number | null) {
-    const esMov = /^(c|e):\d+$/.test(clave);
+    const esMov = /^(c|e|n):\d+$/.test(clave);
     if (!esMov) throw new BadRequestException('clave de movimiento inválida');
     if (categoriaId == null) {
       await this.pg.query(`DELETE FROM app.consumo_categoria WHERE movimiento_clave = $1`, [clave]);
@@ -127,32 +129,32 @@ export class GestionService {
 
   // ---------- Cortes de ciclo ----------
   // Cambia el cierre (y opcionalmente el pago) de un solo ciclo; el siguiente empieza el día después.
-  async cambiarCorte(periodo: string, cierre: string, pago: string | null) {
+  async cambiarCorte(metodoId: number, periodo: string, cierre: string, pago: string | null) {
     const cliente = await this.pg.connect();
     try {
       await cliente.query('BEGIN');
       const { rows } = await cliente.query(
-        `SELECT inicio::text AS inicio FROM app.ciclos WHERE periodo = $1::date FOR UPDATE`,
-        [periodo],
+        `SELECT inicio::text AS inicio FROM app.ciclos WHERE periodo = $1::date AND metodo_id = $2 FOR UPDATE`,
+        [periodo, metodoId],
       );
       if (rows.length === 0) throw new NotFoundException('ciclo no encontrado');
       if (cierre < rows[0].inicio) throw new BadRequestException('el cierre no puede ser anterior al inicio del ciclo');
       const { rows: sig } = await cliente.query(
         `SELECT periodo::text AS periodo, cierre::text AS cierre FROM app.ciclos
-         WHERE periodo = ($1::date + interval '1 month')::date FOR UPDATE`,
-        [periodo],
+         WHERE periodo = ($1::date + interval '1 month')::date AND metodo_id = $2 FOR UPDATE`,
+        [periodo, metodoId],
       );
       if (sig[0] && cierre >= sig[0].cierre) {
         throw new BadRequestException('el cierre debe ser anterior al cierre del ciclo siguiente');
       }
       await cliente.query(
-        `UPDATE app.ciclos SET cierre = $2::date, pago = COALESCE($3::date, pago) WHERE periodo = $1::date`,
-        [periodo, cierre, pago],
+        `UPDATE app.ciclos SET cierre = $2::date, pago = COALESCE($3::date, pago) WHERE periodo = $1::date AND metodo_id = $4`,
+        [periodo, cierre, pago, metodoId],
       );
       if (sig[0]) {
         await cliente.query(
-          `UPDATE app.ciclos SET inicio = ($2::date + 1) WHERE periodo = $1::date`,
-          [sig[0].periodo, cierre],
+          `UPDATE app.ciclos SET inicio = ($2::date + 1) WHERE periodo = $1::date AND metodo_id = $3`,
+          [sig[0].periodo, cierre, metodoId],
         );
       }
       await cliente.query('COMMIT');
@@ -167,42 +169,11 @@ export class GestionService {
   }
 
   // Aplica un día de corte a todos los ciclos aún abiertos del año; los ciclos cerrados no cambian.
-  async cambiarCorteAnio(anio: number, dia: number) {
-    const cliente = await this.pg.connect();
-    try {
-      await cliente.query('BEGIN');
-      await cliente.query(
-        `INSERT INTO app.config (clave, valor) VALUES ('dia_corte_default', $1::numeric)
-         ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor`,
-        [dia],
-      );
-      const { rows } = await cliente.query(
-        `UPDATE app.ciclos
-            SET cierre = (date_trunc('month', periodo) + interval '1 month' + ($2::int - 1) * interval '1 day')::date
-          WHERE EXTRACT(YEAR FROM periodo) = $1::int
-            AND cierre >= (now() AT TIME ZONE 'America/Lima')::date
-          RETURNING periodo::text AS periodo`,
-        [anio, dia],
-      );
-      // El inicio de cada ciclo es el día siguiente al cierre del anterior (también el ciclo que sigue al último).
-      if (rows.length > 0) {
-        const periodos = rows.map((r: { periodo: string }) => r.periodo).sort();
-        await cliente.query(
-          `UPDATE app.ciclos c SET inicio = p.cierre + 1
-             FROM app.ciclos p
-            WHERE p.periodo = (c.periodo - interval '1 month')::date
-              AND c.periodo BETWEEN $1::date AND ($2::date + interval '1 month')::date`,
-          [periodos[0], periodos[periodos.length - 1]],
-        );
-      }
-      await cliente.query('COMMIT');
-      return { ok: true, ciclos_actualizados: rows.length };
-    } catch (e) {
-      await cliente.query('ROLLBACK');
-      throw e;
-    } finally {
-      cliente.release();
-      await this.consumos.invalidar();
-    }
+  async cambiarCorteAnio(metodoId: number, anio: number, dia: number) {
+    const metodo = await this.metodos.obtener(metodoId);
+    await this.pg.query(`UPDATE app.metodos_pago SET dia_corte = $2 WHERE id = $1`, [metodoId, dia]);
+    const n = await this.metodos.recalcularAbiertos({ ...metodo, dia_corte: dia }, anio);
+    await this.consumos.invalidar();
+    return { ok: true, ciclos_actualizados: n };
   }
 }

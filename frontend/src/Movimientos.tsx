@@ -2,16 +2,13 @@ import { useEffect, useState } from 'react';
 import { api, type CategoriaGasto, type Movimiento, type MovimientosPagina, type Periodo } from './api';
 import { dinero, etiquetaFechaHora } from './format';
 import SelectorPeriodo from './SelectorPeriodo';
+import type { ReactNode } from 'react';
 
 const PAGINA = 25;
 
-const ORIGENES = [
-  { valor: '', texto: 'Todos' },
-  { valor: 'tarjeta', texto: 'Tarjeta' },
-  { valor: 'efectivo', texto: 'Efectivo' },
-];
-
 interface Props {
+  metodo: string; // id de tarjeta o 'efectivo'
+  selector: ReactNode;
   periodos: Periodo[] | null;
   periodo: string;
   onPeriodo: (p: string) => void;
@@ -21,9 +18,8 @@ interface Props {
   onEditar: (m: Movimiento) => void;
 }
 
-// Registro de movimientos del periodo, con filtros por origen y clasificación.
-export default function Movimientos({ periodos, periodo, onPeriodo, version, categorias, onCambio, onEditar }: Props) {
-  const [origen, setOrigen] = useState('');
+// Registro de movimientos del periodo de una tarjeta o del efectivo.
+export default function Movimientos({ metodo, selector, periodos, periodo, onPeriodo, version, categorias, onCambio, onEditar }: Props) {
   const [categoriaId, setCategoriaId] = useState('');
   const [errorAccion, setErrorAccion] = useState<string | null>(null);
   const [pagina, setPagina] = useState(0);
@@ -41,8 +37,8 @@ export default function Movimientos({ periodos, periodo, onPeriodo, version, cat
     setError(null);
     api
       .movimientos({
+        metodo,
         periodo,
-        categoria: origen || null,
         categoriaId: categoriaId || null,
         limit: PAGINA,
         offset: pagina * PAGINA,
@@ -52,7 +48,7 @@ export default function Movimientos({ periodos, periodo, onPeriodo, version, cat
     return () => {
       vigente = false;
     };
-  }, [periodo, origen, categoriaId, pagina, version]);
+  }, [metodo, periodo, categoriaId, pagina, version]);
 
   async function asignar(m: Movimiento, valor: string) {
     setErrorAccion(null);
@@ -83,21 +79,9 @@ export default function Movimientos({ periodos, periodo, onPeriodo, version, cat
 
   return (
     <div className="pagina">
+      {selector}
       <section className="filtros" aria-label="Filtros">
         {periodos && periodos.length > 0 && <SelectorPeriodo periodos={periodos} valor={periodo} onChange={onPeriodo} />}
-        <div className="chips" role="radiogroup" aria-label="Origen">
-          {ORIGENES.map((o) => (
-            <label key={o.valor} className={origen === o.valor ? 'chip activo' : 'chip'}>
-              <input
-                type="radio"
-                name="origen"
-                checked={origen === o.valor}
-                onChange={() => cambiarFiltro(() => setOrigen(o.valor))}
-              />
-              {o.texto}
-            </label>
-          ))}
-        </div>
         <select
           aria-label="Clasificación"
           value={categoriaId}

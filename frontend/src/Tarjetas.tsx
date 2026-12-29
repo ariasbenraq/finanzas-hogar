@@ -63,13 +63,8 @@ function Bloque({
   );
 }
 
-// Tarjetas del periodo: una por categoría (tarjeta/efectivo) y moneda.
+// Totales del periodo de la tarjeta (o del efectivo), una ficha por moneda.
 // La proyección solo se muestra en el periodo actual (en los cerrados coincide con el total).
-export default function Tarjetas({ resumen }: { resumen: Resumen }) {
-  return (
-    <>
-      <Bloque titulo="Tarjeta" lineas={resumen.tarjeta} actual={resumen.actual} />
-      <Bloque titulo="Efectivo" lineas={resumen.efectivo} actual={resumen.actual} verde />
-    </>
-  );
+export default function Tarjetas({ resumen, titulo, verde = false }: { resumen: Resumen; titulo: string; verde?: boolean }) {
+  return <Bloque titulo={titulo} lineas={resumen.lineas} actual={resumen.actual} verde={verde} />;
 }

@@ -1,18 +1,17 @@
 import { useEffect, useState } from 'react';
-import { api, type Banco, type BancoDatos, type BancoMoneda, type Resumen } from './api';
+import { api, type Banco, type BancoDatos, type BancoMoneda, type Metodo, type Resumen } from './api';
 import { dinero, etiquetaPeriodo, moneda as monedaDatos } from './format';
 
 const MONEDAS = ['S', 'D'] as const;
-type Campo = 'a_pagar' | 'linea_total' | 'consumido' | 'disponible';
+type Campo = 'a_pagar' | 'consumido' | 'disponible';
 const CAMPOS: { campo: Campo; etiqueta: string }[] = [
   { campo: 'a_pagar', etiqueta: 'Próximo pago' },
-  { campo: 'linea_total', etiqueta: 'Línea' },
   { campo: 'consumido', etiqueta: 'Consumido' },
   { campo: 'disponible', etiqueta: 'Disponible' },
 ];
 
 type Fila = Record<Campo, string>;
-const vacio = (): Fila => ({ a_pagar: '', linea_total: '', consumido: '', disponible: '' });
+const vacio = (): Fila => ({ a_pagar: '', consumido: '', disponible: '' });
 const aTexto = (n: number | null) => (n == null ? '' : String(n));
 const aNumero = (s: string): number | null => {
   const t = s.trim();
@@ -32,7 +31,7 @@ function montoBanco(m: BancoMoneda, cerrado: boolean): number | null {
 
 function FichaMoneda({ m, resumen }: { m: BancoMoneda; resumen: Resumen }) {
   const { cierre, cerrado } = resumen.ciclo;
-  const correo = resumen.tarjeta.find((l) => l.moneda === m.moneda)?.total ?? 0;
+  const correo = resumen.lineas.find((l) => l.moneda === m.moneda)?.total ?? 0;
   const banco = montoBanco(m, cerrado);
   const diff = banco == null ? null : Math.round((correo - banco) * 100) / 100;
   const pctLinea = m.linea_total ? Math.min(100, ((m.consumido ?? 0) / m.linea_total) * 100) : null;
@@ -107,12 +106,12 @@ function FichaMoneda({ m, resumen }: { m: BancoMoneda; resumen: Resumen }) {
 }
 
 // Fichas del banco por moneda (solo lectura) para el resumen.
-export default function BancoCard({ resumen, banco }: { resumen: Resumen; banco: Banco | null }) {
+export default function BancoCard({ metodo, resumen, banco }: { metodo: Metodo; resumen: Resumen; banco: Banco | null }) {
   const fichas = banco?.monedas ?? [];
   return (
     <section className="tarjeta banco">
       <div className="fila-cabecera">
-        <h2>Banco (BCP Visa)</h2>
+        <h2>Banco ({metodo.nombre})</h2>
         <span className="suave">Datos cargados a mano</span>
       </div>
       {fichas.length > 0 ? (
@@ -129,7 +128,15 @@ export default function BancoCard({ resumen, banco }: { resumen: Resumen; banco:
 }
 
 // Formulario para cargar los datos del banco (vive en Ajustes).
-export function BancoForm({ banco, onGuardado }: { banco: Banco | null; onGuardado: (b: Banco) => void }) {
+export function BancoForm({
+  metodo,
+  banco,
+  onGuardado,
+}: {
+  metodo: Metodo;
+  banco: Banco | null;
+  onGuardado: (b: Banco) => void;
+}) {
   const [form, setForm] = useState<Record<string, Fila>>({ S: vacio(), D: vacio() });
   const [guardando, setGuardando] = useState(false);
   const [estado, setEstado] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
@@ -139,7 +146,6 @@ export function BancoForm({ banco, onGuardado }: { banco: Banco | null; onGuarda
     for (const m of banco?.monedas ?? []) {
       base[m.moneda] = {
         a_pagar: aTexto(m.a_pagar),
-        linea_total: aTexto(m.linea_total),
         consumido: aTexto(m.consumido),
         disponible: aTexto(m.disponible),
       };
@@ -159,9 +165,9 @@ export function BancoForm({ banco, onGuardado }: { banco: Banco | null; onGuarda
       let res: Banco | null = null;
       for (const mon of MONEDAS) {
         const datos: BancoDatos = {
+          metodo_id: metodo.id,
           moneda: mon,
           a_pagar: aNumero(form[mon].a_pagar),
-          linea_total: aNumero(form[mon].linea_total),
           consumido: aNumero(form[mon].consumido),
           disponible: aNumero(form[mon].disponible),
         };
@@ -178,8 +184,8 @@ export function BancoForm({ banco, onGuardado }: { banco: Banco | null; onGuarda
 
   return (
     <section className="tarjeta">
-      <h2>Datos del banco</h2>
-      <p className="suave nota-seccion">Cópialos de la app del banco para conciliar con tus consumos.</p>
+      <h2>Datos del banco · {metodo.nombre}</h2>
+      <p className="suave nota-seccion">Cópialos de la app del banco para conciliar con tus consumos. La línea se edita en la tarjeta.</p>
       <form
         className="form"
         onSubmit={(e) => {

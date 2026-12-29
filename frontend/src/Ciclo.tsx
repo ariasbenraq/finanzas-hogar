@@ -43,7 +43,15 @@ export default function Ciclo({ resumen }: { resumen: Resumen }) {
 }
 
 // Edición del corte del ciclo: solo este mes o un día fijo para todo el año.
-export function CicloEditor({ resumen, onCambio }: { resumen: Resumen; onCambio: () => void }) {
+export function CicloEditor({
+  resumen,
+  metodoId,
+  onCambio,
+}: {
+  resumen: Resumen;
+  metodoId: number;
+  onCambio: () => void;
+}) {
   const c = resumen.ciclo;
   const [cierre, setCierre] = useState(c.cierre);
   const [pago, setPago] = useState(c.pago ?? '');
@@ -74,7 +82,7 @@ export function CicloEditor({ resumen, onCambio }: { resumen: Resumen; onCambio:
         className="form"
         onSubmit={(e) => {
           e.preventDefault();
-          void ejecutar(() => api.cambiarCorte(resumen.periodo, cierre, pago || null), 'Corte de este mes actualizado');
+          void ejecutar(() => api.cambiarCorte(metodoId, resumen.periodo, cierre, pago || null), 'Corte de este mes actualizado');
         }}
       >
         <div className="fila-form">
@@ -96,17 +104,17 @@ export function CicloEditor({ resumen, onCambio }: { resumen: Resumen; onCambio:
         onSubmit={(e) => {
           e.preventDefault();
           const d = Number(dia);
-          if (!Number.isInteger(d) || d < 1 || d > 28) {
-            setEstado({ tipo: 'error', texto: 'El día de corte debe estar entre 1 y 28' });
+          if (!Number.isInteger(d) || d < 1 || d > 31) {
+            setEstado({ tipo: 'error', texto: 'El día de corte debe estar entre 1 y 31' });
             return;
           }
           if (!window.confirm(`¿Cambiar el corte al día ${d} en los ciclos aún abiertos de ${anio}?`)) return;
-          void ejecutar(() => api.cambiarCorteAnio(anio, d), `Corte del año ${anio} actualizado`);
+          void ejecutar(() => api.cambiarCorteAnio(metodoId, anio, d), `Corte del año ${anio} actualizado`);
         }}
       >
         <label>
           Día de corte para todo {anio}
-          <input type="number" inputMode="numeric" min={1} max={28} value={dia} onChange={(e) => setDia(e.target.value)} />
+          <input type="number" inputMode="numeric" min={1} max={31} value={dia} onChange={(e) => setDia(e.target.value)} />
         </label>
         <button type="submit" className="secundario" disabled={ocupado}>
           Aplicar a todo el año
