@@ -383,8 +383,8 @@ export default function MetodoForm({
           {error}
         </p>
       )}
-      <div className="banco-acciones">
-        {faltaProbar && <span className="suave">Para guardar, prueba el formato con un correo de ejemplo.</span>}
+      {faltaProbar && <span className="suave">Para guardar, prueba el formato con un correo de ejemplo.</span>}
+      <div className="acciones-form">
         <button type="button" className="secundario" onClick={onCerrar}>
           Cancelar
         </button>

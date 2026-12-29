@@ -1,26 +1,26 @@
 import { useEffect, useState } from 'react';
-import { api, type CategoriaGasto, type Movimiento, type MovimientosPagina } from './api';
+import { api, type CategoriaGasto, type Movimiento, type MovimientosPagina, type Periodo } from './api';
 import { dinero, etiquetaFechaHora } from './format';
-import EfectivoForm from './EfectivoForm';
+import SelectorPeriodo from './SelectorPeriodo';
+import type { ReactNode } from 'react';
 
 const PAGINA = 25;
 
-export default function Movimientos({
-  metodo,
-  periodo,
-  version,
-  categorias,
-  onCambio,
-}: {
+interface Props {
   metodo: string; // id de tarjeta o 'efectivo'
+  selector: ReactNode;
+  periodos: Periodo[] | null;
   periodo: string;
+  onPeriodo: (p: string) => void;
   version: number;
   categorias: CategoriaGasto[];
   onCambio: () => void;
-}) {
+  onEditar: (m: Movimiento) => void;
+}
+
+// Registro de movimientos del periodo de una tarjeta o del efectivo.
+export default function Movimientos({ metodo, selector, periodos, periodo, onPeriodo, version, categorias, onCambio, onEditar }: Props) {
   const [categoriaId, setCategoriaId] = useState('');
-  const [formAbierto, setFormAbierto] = useState(false);
-  const [editando, setEditando] = useState<Movimiento | null>(null);
   const [errorAccion, setErrorAccion] = useState<string | null>(null);
   const [pagina, setPagina] = useState(0);
   const [datos, setDatos] = useState<MovimientosPagina | null>(null);
@@ -32,8 +32,8 @@ export default function Movimientos({
   }, [periodo]);
 
   useEffect(() => {
+    if (!periodo) return;
     let vigente = true;
-    setDatos(null);
     setError(null);
     api
       .movimientos({
@@ -72,124 +72,100 @@ export default function Movimientos({
   }
 
   const totalPaginas = datos ? Math.max(1, Math.ceil(datos.total / PAGINA)) : 1;
+  const cambiarFiltro = (fn: () => void) => {
+    fn();
+    setPagina(0);
+  };
 
   return (
-    <section className="tarjeta movimientos">
-      <div className="cabecera-movimientos">
-        <h2>Movimientos</h2>
-        <div className="filtro">
-          <label>
-            <span className="suave">Clasificación</span>
-            <select
-              value={categoriaId}
-              onChange={(e) => {
-                setCategoriaId(e.target.value);
-                setPagina(0);
-              }}
-            >
-              <option value="">Todas</option>
-              <option value="sin">Sin categoría</option>
-              {categorias.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.nombre}
-                </option>
-              ))}
-            </select>
-          </label>
-          {datos && <span className="suave">{datos.total} movimientos</span>}
-          {metodo === 'efectivo' && (
-            <button
-              onClick={() => {
-                setEditando(null);
-                setFormAbierto(true);
-              }}
-            >
-              + Gasto en efectivo
-            </button>
-          )}
-        </div>
-      </div>
+    <div className="pagina">
+      {selector}
+      <section className="filtros" aria-label="Filtros">
+        {periodos && periodos.length > 0 && <SelectorPeriodo periodos={periodos} valor={periodo} onChange={onPeriodo} />}
+        <select
+          aria-label="Clasificación"
+          value={categoriaId}
+          onChange={(e) => cambiarFiltro(() => setCategoriaId(e.target.value))}
+        >
+          <option value="">Todas las categorías</option>
+          <option value="sin">Sin categoría</option>
+          {categorias.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.nombre}
+            </option>
+          ))}
+        </select>
+      </section>
 
+      {datos && (
+        <p className="suave conteo" aria-live="polite">
+          {datos.total} {datos.total === 1 ? 'movimiento' : 'movimientos'}
+        </p>
+      )}
       {(error || errorAccion) && (
         <p className="error" role="alert">
           {error ?? errorAccion}
         </p>
       )}
       {!error && !datos && <p className="suave">Cargando…</p>}
-      {datos && datos.items.length === 0 && <p className="suave">Sin movimientos en este periodo.</p>}
+      {datos && datos.items.length === 0 && (
+        <p className="vacio suave">Sin movimientos con estos filtros.</p>
+      )}
 
       {datos && datos.items.length > 0 && (
         <>
-          <div className="tabla-scroll">
-            <table className="tabla">
-              <thead>
-                <tr>
-                  <th>Fecha</th>
-                  <th>Establecimiento</th>
-                  <th>Categoría</th>
-                  <th className="num">Monto</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {datos.items.map((m) => (
-                  <tr key={m.clave}>
-                    <td className="fecha">{etiquetaFechaHora(m.fecha_local)}</td>
-                    <td className="estab" title={m.establecimiento ?? ''}>
-                      {m.establecimiento ?? '—'}{' '}
+          <ul className="movs">
+            {datos.items.map((m) => (
+              <li key={m.clave} className="mov tarjeta">
+                <div className="mov-fila">
+                  <div className="mov-info">
+                    <strong className="mov-nombre">{m.establecimiento ?? '—'}</strong>
+                    <span className="suave mov-fecha">
+                      {etiquetaFechaHora(m.fecha_local)} ·{' '}
                       <span className={m.categoria === 'efectivo' ? 'pildora verde' : 'pildora'}>
                         {m.categoria === 'efectivo' ? 'Efectivo' : 'Tarjeta'}
                       </span>
-                    </td>
-                    <td>
-                      <select
-                        className="select-categoria"
-                        aria-label={`Categoría de ${m.establecimiento ?? 'movimiento'}`}
-                        value={m.categoria_id ?? ''}
-                        onChange={(e) => void asignar(m, e.target.value)}
-                      >
-                        <option value="">
-                          Sin categoría
-                          {m.sugerencia_nombre ? ` (sugerida: ${m.sugerencia_nombre})` : ''}
-                        </option>
-                        {categorias.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.nombre}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="num">{dinero(m.monto, m.moneda)}</td>
-                    <td className="acciones-fila">
-                      {m.manual && (
-                        <>
-                          <button
-                            className="secundario"
-                            onClick={() => {
-                              setEditando(m);
-                              setFormAbierto(true);
-                            }}
-                          >
-                            Editar
-                          </button>
-                          <button className="peligro" onClick={() => void eliminar(m)}>
-                            Eliminar
-                          </button>
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    </span>
+                  </div>
+                  <span className="mov-monto">{dinero(m.monto, m.moneda)}</span>
+                </div>
+                <div className="mov-fila mov-pie">
+                  <select
+                    className="select-categoria"
+                    aria-label={`Categoría de ${m.establecimiento ?? 'movimiento'}`}
+                    value={m.categoria_id ?? ''}
+                    onChange={(e) => void asignar(m, e.target.value)}
+                  >
+                    <option value="">
+                      Sin categoría{m.sugerencia_nombre ? ` (sugerida: ${m.sugerencia_nombre})` : ''}
+                    </option>
+                    {categorias.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.nombre}
+                      </option>
+                    ))}
+                  </select>
+                  {m.manual && (
+                    <div className="acciones-fila">
+                      <button className="secundario" onClick={() => onEditar(m)}>
+                        Editar
+                      </button>
+                      <button className="peligro" onClick={() => void eliminar(m)}>
+                        Eliminar
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
 
           <footer className="paginacion">
             <button className="secundario" disabled={pagina === 0} onClick={() => setPagina((p) => p - 1)}>
               Anterior
             </button>
             <span className="suave">
-              Página {pagina + 1} de {totalPaginas}
+              {pagina + 1} / {totalPaginas}
             </span>
             <button
               className="secundario"
@@ -201,21 +177,6 @@ export default function Movimientos({
           </footer>
         </>
       )}
-
-      <EfectivoForm
-        abierto={formAbierto}
-        editando={editando}
-        categorias={categorias}
-        onCerrar={() => {
-          setFormAbierto(false);
-          setEditando(null);
-        }}
-        onGuardado={() => {
-          setFormAbierto(false);
-          setEditando(null);
-          onCambio();
-        }}
-      />
-    </section>
+    </div>
   );
 }

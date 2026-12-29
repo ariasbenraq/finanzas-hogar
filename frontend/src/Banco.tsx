@@ -105,15 +105,35 @@ function FichaMoneda({ m, resumen }: { m: BancoMoneda; resumen: Resumen }) {
   );
 }
 
-// Bloque del banco: fichas por moneda (solo lectura) + formulario corto para cargar los datos.
-export default function BancoCard({
+// Fichas del banco por moneda (solo lectura) para el resumen.
+export default function BancoCard({ metodo, resumen, banco }: { metodo: Metodo; resumen: Resumen; banco: Banco | null }) {
+  const fichas = banco?.monedas ?? [];
+  return (
+    <section className="tarjeta banco">
+      <div className="fila-cabecera">
+        <h2>Banco ({metodo.nombre})</h2>
+        <span className="suave">Datos cargados a mano</span>
+      </div>
+      {fichas.length > 0 ? (
+        <div className="monedas">
+          {fichas.map((m) => (
+            <FichaMoneda key={m.moneda} m={m} resumen={resumen} />
+          ))}
+        </div>
+      ) : (
+        <p className="suave">Aún no has cargado los datos del banco. Puedes hacerlo en Ajustes.</p>
+      )}
+    </section>
+  );
+}
+
+// Formulario para cargar los datos del banco (vive en Ajustes).
+export function BancoForm({
   metodo,
-  resumen,
   banco,
   onGuardado,
 }: {
   metodo: Metodo;
-  resumen: Resumen;
   banco: Banco | null;
   onGuardado: (b: Banco) => void;
 }) {
@@ -162,73 +182,44 @@ export default function BancoCard({
     }
   }
 
-  const fichas = banco?.monedas ?? [];
-
   return (
-    <section className="tarjeta banco">
-      <div className="fila-cabecera">
-        <h2>Banco ({metodo.nombre})</h2>
-        <span className="suave">Datos cargados a mano · la línea se edita en Configuración</span>
-      </div>
-
-      {fichas.length > 0 ? (
-        <div className="monedas">
-          {fichas.map((m) => (
-            <FichaMoneda key={m.moneda} m={m} resumen={resumen} />
-          ))}
-        </div>
-      ) : (
-        <p className="suave">Aún no has cargado los datos del banco.</p>
-      )}
-
+    <section className="tarjeta">
+      <h2>Datos del banco · {metodo.nombre}</h2>
+      <p className="suave nota-seccion">Cópialos de la app del banco para conciliar con tus consumos. La línea se edita en la tarjeta.</p>
       <form
-        className="banco-form"
+        className="form"
         onSubmit={(e) => {
           e.preventDefault();
           void guardar();
         }}
       >
-        <table className="tabla">
-          <thead>
-            <tr>
-              <th>Concepto</th>
-              {MONEDAS.map((mon) => (
-                <th key={mon} className="num">
-                  {monedaDatos(mon).nombre}
-                </th>
+        {MONEDAS.map((mon) => (
+          <fieldset key={mon} className="grupo">
+            <legend>{monedaDatos(mon).nombre}</legend>
+            <div className="fila-form">
+              {CAMPOS.map(({ campo, etiqueta }) => (
+                <label key={campo}>
+                  {etiqueta}
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    value={form[mon][campo]}
+                    onChange={(e) => editar(mon, campo, e.target.value)}
+                  />
+                </label>
               ))}
-            </tr>
-          </thead>
-          <tbody>
-            {CAMPOS.map(({ campo, etiqueta }) => (
-              <tr key={campo}>
-                <td>{etiqueta}</td>
-                {MONEDAS.map((mon) => (
-                  <td key={mon} className="num">
-                    <input
-                      className="monto-input"
-                      type="text"
-                      inputMode="decimal"
-                      value={form[mon][campo]}
-                      onChange={(e) => editar(mon, campo, e.target.value)}
-                      placeholder="0.00"
-                    />
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <div className="banco-acciones">
-          {estado && (
-            <span className={estado.tipo === 'ok' ? 'suave' : 'error'} role={estado.tipo === 'error' ? 'alert' : undefined}>
-              {estado.texto}
-            </span>
-          )}
-          <button type="submit" disabled={guardando}>
-            {guardando ? 'Guardando…' : 'Guardar'}
-          </button>
-        </div>
+            </div>
+          </fieldset>
+        ))}
+        {estado && (
+          <p className={estado.tipo === 'ok' ? 'suave' : 'error'} role={estado.tipo === 'error' ? 'alert' : 'status'}>
+            {estado.texto}
+          </p>
+        )}
+        <button type="submit" disabled={guardando}>
+          {guardando ? 'Guardando…' : 'Guardar datos del banco'}
+        </button>
       </form>
     </section>
   );

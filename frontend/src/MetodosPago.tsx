@@ -1,16 +1,13 @@
 import { useEffect, useState } from 'react';
-import { api, type CategoriaGasto, type Metodo, type Notificacion } from './api';
+import { api, type Metodo, type Notificacion } from './api';
 import { dinero, etiquetaFechaHora } from './format';
-import Categorias from './Categorias';
 import MetodoForm from './MetodoForm';
 
-export default function Configuracion({
+export default function MetodosPago({
   metodos,
-  categorias,
   onCambio,
 }: {
   metodos: Metodo[];
-  categorias: CategoriaGasto[];
   onCambio: () => void;
 }) {
   // 'nuevo', la tarjeta en edición, o null con el formulario cerrado.
@@ -50,7 +47,7 @@ export default function Configuracion({
   }
 
   return (
-    <div className="configuracion">
+    <>
       <section className="tarjeta">
         <div className="fila-cabecera">
           <h2>Métodos de pago</h2>
@@ -130,8 +127,6 @@ export default function Configuracion({
           </ul>
         </section>
       )}
-
-      <Categorias categorias={categorias} onCambio={onCambio} />
-    </div>
+    </>
   );
 }

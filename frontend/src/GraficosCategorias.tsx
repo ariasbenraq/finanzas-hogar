@@ -1,4 +1,4 @@
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { Formatter } from 'recharts/types/component/DefaultTooltipContent';
 import type { GastoPorCategoria } from './api';
 import { colorSerie, dinero } from './format';
@@ -28,14 +28,13 @@ export default function GraficosCategorias({ datos }: { datos: GastoPorCategoria
   return (
     <section className="tarjeta">
       <h2>Gasto por categoría (soles)</h2>
-      <ResponsiveContainer width="100%" height={280}>
-        <BarChart data={data} layout="vertical" margin={{ top: 8, right: 8, left: 80, bottom: 0 }}>
+      <ResponsiveContainer width="100%" height={Math.max(160, data.length * 36 + 40)}>
+        <BarChart data={data} layout="vertical" margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="var(--borde)" horizontal={false} />
           <XAxis type="number" tickFormatter={(v) => numero.format(Number(v))} {...eje} />
-          <YAxis type="category" dataKey="categoria" {...eje} />
+          <YAxis type="category" dataKey="categoria" width={92} {...eje} />
           <Tooltip contentStyle={tooltipEstilo} formatter={formatear} />
-          <Legend wrapperStyle={{ fontSize: 12 }} />
-          <Bar dataKey="total" fill={colorSerie(0)} radius={[0, 4, 4, 0]} />
+                    <Bar dataKey="total" fill={colorSerie(0)} radius={[0, 4, 4, 0]} />
         </BarChart>
       </ResponsiveContainer>
     </section>

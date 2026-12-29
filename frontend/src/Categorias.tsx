@@ -29,7 +29,7 @@ export default function Categorias({
     <section className="tarjeta">
       <div className="fila-cabecera">
         <h2>Categorías</h2>
-        <span className="suave">Lo que no tenga categoría aparece como "Sin categoría"</span>
+        <span className="suave nota-seccion">Lo que no tenga categoría aparece como "Sin categoría"</span>
       </div>
       <ul className="lista-categorias">
         {categorias.map((c) => (
