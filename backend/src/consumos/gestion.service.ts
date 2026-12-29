@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from '@nes
 import { Pool } from 'pg';
 import { PG } from '../infra.module.js';
 import { MetodosService } from '../metodos/metodos.service.js';
+import { CATEGORIA_EFECTIVA } from './categoria.js';
 import { ConsumosService } from './consumos.service.js';
 
 export interface EfectivoDatos {
@@ -27,35 +28,88 @@ export class GestionService {
     return rows as { id: number; nombre: string }[];
   }
 
-  // Gasto del ciclo por categoría (todas las tarjetas y el efectivo) junto a sus límites.
+  // Gasto del ciclo por categoría junto a sus límites. Solo las tarjetas cuentan contra el
+  // presupuesto; el efectivo va aparte. "anterior" es el ciclo previo hasta el mismo día.
   async gastoCategorias(pedido?: string) {
-    const periodo = pedido ?? (await this.consumos.periodoActual((await this.consumos.ambito()).metodo));
-    const [{ rows: categorias }, { rows: sin }, { rows: config }] = await Promise.all([
+    const { metodo } = await this.consumos.ambito();
+    const vigente = await this.consumos.periodoActual(metodo);
+    const periodo = pedido ?? vigente;
+    const actual = periodo === vigente;
+    const { rows: ciclos } = await this.pg.query(
+      `WITH h AS (SELECT (now() AT TIME ZONE 'America/Lima')::date AS hoy)
+       SELECT c.periodo::text AS periodo, c.inicio::text AS inicio, c.cierre::text AS cierre,
+              (c.cierre - c.inicio + 1) AS dias,
+              LEAST(GREATEST(h.hoy - c.inicio + 1, 1), c.cierre - c.inicio + 1) AS dia
+         FROM app.ciclos c, h
+        WHERE c.metodo_id = $1 AND c.periodo IN ($2::date, ($2::date - interval '1 month')::date)`,
+      [metodo.id, periodo],
+    );
+    const este = ciclos.find((c) => c.periodo === periodo);
+    const previo = ciclos.find((c) => c.periodo !== periodo);
+    const dia: number = !este ? 31 : actual ? este.dia : este.dias;
+
+    const [{ rows: categorias }, { rows: gastos }, { rows: config }] = await Promise.all([
       this.pg.query(
-        `SELECT k.id, k.nombre, k.limite::float8 AS limite, k.limite_usd::float8 AS limite_usd,
-                COALESCE(SUM(m.monto) FILTER (WHERE m.moneda = 'S'), 0)::float8 AS gastado,
-                COALESCE(SUM(m.monto) FILTER (WHERE m.moneda = 'D'), 0)::float8 AS gastado_usd
-           FROM app.categorias k
-           LEFT JOIN (app.consumo_categoria cc
-                      JOIN app.v_movimientos m ON m.clave = cc.movimiento_clave AND m.periodo = $1::date)
-             ON cc.categoria_id = k.id
-          GROUP BY k.id ORDER BY lower(k.nombre)`,
-        [periodo],
+        `SELECT id, nombre, limite::float8 AS limite, limite_usd::float8 AS limite_usd
+           FROM app.categorias ORDER BY lower(nombre)`,
       ),
       this.pg.query(
-        `SELECT COALESCE(SUM(m.monto) FILTER (WHERE m.moneda = 'S'), 0)::float8 AS gastado,
-                COALESCE(SUM(m.monto) FILTER (WHERE m.moneda = 'D'), 0)::float8 AS gastado_usd
+        `SELECT cc.categoria_id,
+           COALESCE(SUM(m.monto) FILTER (WHERE m.periodo = $1::date AND m.fuente = 'tarjeta' AND m.moneda = 'S'), 0)::float8 AS gastado,
+           COALESCE(SUM(m.monto) FILTER (WHERE m.periodo = $1::date AND m.fuente = 'tarjeta' AND m.moneda = 'D'), 0)::float8 AS gastado_usd,
+           COALESCE(SUM(m.monto) FILTER (WHERE m.periodo = $1::date AND m.fuente = 'efectivo' AND m.moneda = 'S'), 0)::float8 AS efectivo,
+           COALESCE(SUM(m.monto) FILTER (WHERE m.periodo = $1::date AND m.fuente = 'efectivo' AND m.moneda = 'D'), 0)::float8 AS efectivo_usd,
+           COALESCE(SUM(m.monto) FILTER (WHERE m.periodo <> $1::date AND m.fuente = 'tarjeta' AND m.moneda = 'S'
+             AND (m.fecha AT TIME ZONE 'America/Lima')::date < $2::date + $3::int), 0)::float8 AS anterior
            FROM app.v_movimientos m
-           LEFT JOIN app.consumo_categoria cc ON cc.movimiento_clave = m.clave
-          WHERE m.periodo = $1::date AND cc.categoria_id IS NULL`,
-        [periodo],
+           LEFT JOIN ${CATEGORIA_EFECTIVA} cc ON cc.clave = m.clave
+          WHERE m.periodo IN ($1::date, ($1::date - interval '1 month')::date)
+          GROUP BY cc.categoria_id`,
+        [periodo, previo?.inicio ?? null, dia],
       ),
       this.pg.query(`SELECT valor::float8 AS monto FROM app.config WHERE clave = 'presupuesto_tarjeta_soles'`),
     ]);
-    return { periodo, presupuesto: config[0]?.monto ?? null, categorias, sin_categoria: sin[0] };
+
+    const vacio = { gastado: 0, gastado_usd: 0, efectivo: 0, efectivo_usd: 0, anterior: 0 };
+    const gastoDe = (id: number | null) => {
+      const fila = gastos.find((g) => g.categoria_id === id);
+      if (!fila) return vacio;
+      const { categoria_id: _, ...montos } = fila;
+      return montos as typeof vacio;
+    };
+    return {
+      periodo,
+      actual,
+      presupuesto: (config[0]?.monto ?? null) as number | null,
+      ciclo: {
+        inicio: (este?.inicio ?? periodo) as string,
+        cierre: (este?.cierre ?? periodo) as string,
+        dias_restantes: actual && este ? Math.max(0, este.dias - este.dia + 1) : 0,
+      },
+      hay_anterior: !!previo && gastos.some((g) => g.anterior > 0),
+      categorias: categorias.map((c) => ({ ...c, ...gastoDe(c.id) })),
+      sin_categoria: gastoDe(null),
+    };
   }
 
+  // La suma de los límites en soles no puede superar el presupuesto mensual.
   async guardarLimite(id: number, limite: number | null, limiteUsd: number | null) {
+    if (limite != null) {
+      const { rows } = await this.pg.query(
+        `SELECT (SELECT valor::float8 FROM app.config WHERE clave = 'presupuesto_tarjeta_soles') AS presupuesto,
+                COALESCE((SELECT SUM(limite) FROM app.categorias WHERE id <> $1), 0)::float8 AS otros,
+                COALESCE((SELECT limite FROM app.categorias WHERE id = $1), 0)::float8 AS previo`,
+        [id],
+      );
+      const { presupuesto, otros, previo } = rows[0];
+      // Reducir un límite siempre se permite, aunque la suma ya esté excedida.
+      if (presupuesto != null && limite > previo && Math.round((otros + limite - presupuesto) * 100) > 0) {
+        const libre = Math.max(0, presupuesto - otros);
+        throw new BadRequestException(
+          `los límites superarían tu presupuesto de S/ ${presupuesto.toFixed(2)}: para esta categoría quedan S/ ${libre.toFixed(2)}`,
+        );
+      }
+    }
     const { rowCount } = await this.pg.query(
       `UPDATE app.categorias SET limite = $2, limite_usd = $3 WHERE id = $1`,
       [id, limite, limiteUsd],

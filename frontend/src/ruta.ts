@@ -1,7 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 
-export type Ruta = 'resumen' | 'registrar' | 'movimientos' | 'categorias' | 'ajustes';
-export const RUTAS: Ruta[] = ['resumen', 'registrar', 'movimientos', 'categorias', 'ajustes'];
+export type Ruta = 'resumen' | 'registrar' | 'movimientos' | 'plan' | 'categorias' | 'ajustes';
+export const RUTAS: Ruta[] = ['resumen', 'registrar', 'movimientos', 'plan', 'categorias', 'ajustes'];
 
 function actual(): Ruta {
   const h = window.location.hash.replace(/^#\/?/, '') as Ruta;

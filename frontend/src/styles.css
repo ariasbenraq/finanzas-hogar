@@ -395,3 +395,22 @@ button.icono { width: 44px; padding: 0; font-size: 1.4rem; line-height: 1; }
   font: .85rem ui-monospace, monospace; padding: .65rem .75rem; border: 1px solid var(--borde); width: 100%;
   border-radius: 10px; background: var(--superficie); color: var(--texto); resize: vertical;
 }
+
+/* Plan y aviso de presupuesto */
+.engranaje { display: grid; place-items: center; width: 44px; height: 44px; margin-left: auto; border-radius: 10px; color: var(--suave); }
+.engranaje.activo { color: var(--acento); background: var(--claro-azul); }
+.alerta { background: var(--claro-error); color: var(--texto-error); border-radius: 12px; padding: .85rem 1rem; }
+.alerta h2 { margin: 0; font-size: 1rem; }
+.alerta ul { margin: .5rem 0 0; padding-left: 1.1rem; }
+.alerta button.secundario { color: inherit; border-color: currentColor; min-height: 40px; }
+.aviso-resumen { margin-bottom: 1rem; }
+.aviso-resumen:empty { display: none; }
+.error-fijo { position: sticky; top: 4rem; z-index: 10; background: var(--claro-error); color: var(--texto-error); border-radius: 10px; padding: .6rem .8rem; }
+.por-dia { margin: .75rem 0 0; }
+.destacados { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1rem; }
+.destacados > * { margin: 0; }
+.ranking { margin: .5rem 0 0; padding-left: 1.2rem; }
+.ranking li { padding: .2rem 0; }
+.ranking li span { margin-right: .5rem; }
+.cambio { font-size: .8rem; }
+details summary { cursor: pointer; min-height: 40px; }

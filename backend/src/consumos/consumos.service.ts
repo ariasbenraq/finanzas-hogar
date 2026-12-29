@@ -1,3 +1,4 @@
+import { CATEGORIA_EFECTIVA } from './categoria.js';
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { Pool } from 'pg';
 import { Redis } from 'ioredis';
@@ -151,6 +152,16 @@ export class ConsumosService {
   }
 
   async guardarPresupuestoGlobal(monto: number) {
+    const { rows } = await this.pg.query(
+      `SELECT COALESCE((SELECT SUM(limite) FROM app.categorias), 0)::float8 AS limites,
+              (SELECT valor::float8 FROM app.config WHERE clave = 'presupuesto_tarjeta_soles') AS actual`,
+    );
+    // Subirlo siempre se permite; bajarlo, solo hasta la suma de los límites.
+    if (monto < rows[0].limites && monto < (rows[0].actual ?? Infinity)) {
+      throw new BadRequestException(
+        `tus límites por categoría suman S/ ${rows[0].limites.toFixed(2)}; redúcelos antes de bajar el presupuesto`,
+      );
+    }
     await this.pg.query(
       `INSERT INTO app.config (clave, valor) VALUES ('presupuesto_tarjeta_soles', $1)
        ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor`,
@@ -195,7 +206,7 @@ export class ConsumosService {
                 COUNT(*)::int AS consumos,
                 ROUND(SUM(m.monto), 2) AS total
          FROM app.v_movimientos m
-         LEFT JOIN app.consumo_categoria cc ON cc.movimiento_clave = m.clave
+         LEFT JOIN ${CATEGORIA_EFECTIVA} cc ON cc.clave = m.clave
          LEFT JOIN app.categorias k ON k.id = cc.categoria_id
          WHERE m.periodo = $1::date AND m.moneda = 'S' AND ${filtroAmbito(a)}
          GROUP BY 1
@@ -334,11 +345,12 @@ export class ConsumosService {
                 m.establecimiento, m.monto::float8 AS monto, m.moneda,
                 m.fuente AS categoria,
                 cc.categoria_id, k.nombre AS categoria_nombre,
+                cc.automatica AS categoria_automatica,
                 CASE WHEN cc.categoria_id IS NULL THEN sg.id END AS sugerencia_id,
                 CASE WHEN cc.categoria_id IS NULL THEN sg.nombre END AS sugerencia_nombre,
                 e.nota
          FROM app.v_movimientos m
-         LEFT JOIN app.consumo_categoria cc ON cc.movimiento_clave = m.clave
+         LEFT JOIN ${CATEGORIA_EFECTIVA} cc ON cc.clave = m.clave
          LEFT JOIN app.categorias k ON k.id = cc.categoria_id
          LEFT JOIN LATERAL (
            SELECT r.categoria AS categoria_auto FROM app.reglas_categorias r
@@ -356,7 +368,7 @@ export class ConsumosService {
       const { rows: cuenta } = await this.pg.query(
         `SELECT COUNT(*)::int AS n
          FROM app.v_movimientos m
-         LEFT JOIN app.consumo_categoria cc ON cc.movimiento_clave = m.clave
+         LEFT JOIN ${CATEGORIA_EFECTIVA} cc ON cc.clave = m.clave
          WHERE ${filtro}`,
         params,
       );

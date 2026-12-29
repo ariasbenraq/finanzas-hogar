@@ -160,18 +160,27 @@ export interface CategoriaGasto {
   nombre: string;
 }
 
-export interface CategoriaGastada extends CategoriaGasto {
+export interface CategoriaGastada extends CategoriaGasto, Gasto {
   limite: number | null;
   limite_usd: number | null;
-  gastado: number;
+}
+
+export interface Gasto {
+  gastado: number; // con tarjeta, en soles
   gastado_usd: number;
+  efectivo: number;
+  efectivo_usd: number;
+  anterior: number; // tarjeta en soles, ciclo anterior hasta el mismo día
 }
 
 export interface GastoCategorias {
   periodo: string;
+  actual: boolean;
   presupuesto: number | null;
+  ciclo: { inicio: string; cierre: string; dias_restantes: number };
+  hay_anterior: boolean;
   categorias: CategoriaGastada[];
-  sin_categoria: { gastado: number; gastado_usd: number };
+  sin_categoria: Gasto;
 }
 
 export interface Movimiento {
@@ -184,6 +193,7 @@ export interface Movimiento {
   categoria: string; // fuente: tarjeta | efectivo
   categoria_id: number | null;
   categoria_nombre: string | null;
+  categoria_automatica: boolean | null;
   sugerencia_id: number | null;
   sugerencia_nombre: string | null;
   nota: string | null;
