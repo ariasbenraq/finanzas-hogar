@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, type CategoriaGasto, type Movimiento, type MovimientosPagina, type Periodo } from './api';
 import { dinero, etiquetaFechaHora } from './format';
 import SelectorPeriodo from './SelectorPeriodo';
+import DividirCompra, { restoDe } from './DividirCompra';
 import type { ReactNode } from 'react';
 
 const PAGINA = 25;
@@ -23,6 +24,7 @@ export default function Movimientos({ metodo, selector, periodos, periodo, onPer
   const [categoriaId, setCategoriaId] = useState('');
   const [errorAccion, setErrorAccion] = useState<string | null>(null);
   const [pagina, setPagina] = useState(0);
+  const [dividiendo, setDividiendo] = useState<string | null>(null); // clave con el panel abierto
   const [datos, setDatos] = useState<MovimientosPagina | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -130,22 +132,36 @@ export default function Movimientos({ metodo, selector, periodos, periodo, onPer
                   <span className="mov-monto">{dinero(m.monto, m.moneda)}</span>
                 </div>
                 <div className="mov-fila mov-pie">
-                  <select
-                    className="select-categoria"
-                    aria-label={`Categoría de ${m.establecimiento ?? 'movimiento'}`}
-                    value={m.categoria_id ?? ''}
-                    onChange={(e) => void asignar(m, e.target.value)}
-                  >
-                    <option value="">
-                      Sin categoría{m.sugerencia_nombre ? ` (sugerida: ${m.sugerencia_nombre})` : ''}
-                    </option>
-                    {categorias.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.nombre}
+                  {(m.partes.length === 0 || restoDe(m) > 0) && (
+                    <select
+                      className="select-categoria"
+                      aria-label={`Categoría de ${m.establecimiento ?? 'movimiento'}`}
+                      value={m.categoria_id ?? ''}
+                      onChange={(e) => void asignar(m, e.target.value)}
+                    >
+                      <option value="">
+                        Sin categoría{m.sugerencia_nombre ? ` (sugerida: ${m.sugerencia_nombre})` : ''}
                       </option>
-                    ))}
-                  </select>
-                  {m.categoria_automatica && <span className="pildora gris">automática</span>}
+                      {categorias.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.nombre}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {m.categoria_automatica && restoDe(m) > 0 && <span className="pildora gris">automática</span>}
+                  <button
+                    type="button"
+                    className="secundario"
+                    aria-expanded={dividiendo === m.clave}
+                    onClick={() => setDividiendo(dividiendo === m.clave ? null : m.clave)}
+                  >
+                    {dividiendo === m.clave
+                      ? 'Cerrar'
+                      : m.partes.length > 0
+                        ? `Dividida en ${m.partes.length + (restoDe(m) > 0 ? 1 : 0)}`
+                        : 'Dividir'}
+                  </button>
                   {m.manual && (
                     <div className="acciones-fila">
                       <button className="secundario" onClick={() => onEditar(m)}>
@@ -157,6 +173,7 @@ export default function Movimientos({ metodo, selector, periodos, periodo, onPer
                     </div>
                   )}
                 </div>
+                {dividiendo === m.clave && <DividirCompra movimiento={m} categorias={categorias} onCambio={onCambio} />}
               </li>
             ))}
           </ul>
