@@ -328,6 +328,12 @@ button.icono { width: 44px; padding: 0; font-size: 1.4rem; line-height: 1; }
 .movs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .75rem; }
 .mov { border-top-width: 1px; padding: .85rem 1rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; }
 .mov-fila { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
+.dividir { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; padding-top: .6rem; border-top: 1px dashed var(--borde); }
+.partes { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
+.partes li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: .6rem; }
+.resto { margin: 0; font-size: .85rem; }
+.dividir-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 7rem); gap: .5rem; }
+.dividir-form > * { min-width: 0; width: 100%; }
 .mov-info { display: grid; gap: .15rem; min-width: 0; }
 .mov-nombre { overflow-wrap: anywhere; }
 .mov-fecha { font-size: .8rem; }
@@ -335,6 +341,7 @@ button.icono { width: 44px; padding: 0; font-size: 1.4rem; line-height: 1; }
 .mov-pie { align-items: center; flex-wrap: wrap; padding-top: .6rem; border-top: 1px solid var(--borde); }
 .select-categoria { flex: 1 1 11rem; width: auto; min-width: 0; }
 .acciones-fila { display: flex; gap: .5rem; }
+.mov-pie > button,
 .acciones-fila button { min-height: 40px; padding: .4rem .8rem; font-size: .875rem; }
 
 .paginacion { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }

@@ -128,6 +128,24 @@ export class GestionController {
     return this.svc.asignarCategoria(clave, id);
   }
 
+  // ---- Partes de una compra ----
+  @Post('movimientos/:clave/partes')
+  separarParte(@Param('clave') clave: string, @Body() body: Record<string, unknown>) {
+    const categoriaId = Number(body?.categoria_id);
+    if (!Number.isInteger(categoriaId) || categoriaId <= 0) throw new BadRequestException('elige una categoría');
+    const monto = Math.round(Number(body.monto) * 100) / 100;
+    if (!Number.isFinite(monto) || monto <= 0 || monto >= 1e10) {
+      throw new BadRequestException('el monto debe ser un número mayor a 0');
+    }
+    const nota = typeof body.nota === 'string' && body.nota.trim() ? body.nota.trim().slice(0, 120) : null;
+    return this.svc.separarParte(clave, categoriaId, monto, nota);
+  }
+
+  @Delete('movimientos/:clave/partes/:id')
+  quitarParte(@Param('clave') clave: string, @Param('id', ParseIntPipe) id: number) {
+    return this.svc.quitarParte(clave, id);
+  }
+
   // ---- Efectivo ----
   @Post('efectivo')
   crearEfectivo(@Body() body: Record<string, unknown>) {

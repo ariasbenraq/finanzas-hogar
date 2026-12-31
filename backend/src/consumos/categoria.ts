@@ -16,3 +16,19 @@ export const CATEGORIA_EFECTIVA = `(
     LEFT JOIN app.consumo_categoria c ON c.movimiento_clave = v.clave
     LEFT JOIN aprendida a ON a.comercio = ${comercio('v.establecimiento')}
 )`;
+
+// Gasto repartido por categoría: una fila por cada parte separada y otra con el resto del
+// movimiento. Para sumar o filtrar por categoría; los totales generales usan app.v_movimientos.
+export const GASTOS = `(
+  SELECT m.clave, m.fecha, m.periodo, m.fuente, m.metodo_id, m.moneda, p.categoria_id, p.monto
+    FROM app.consumo_partes p
+    JOIN app.v_movimientos m ON m.clave = p.movimiento_clave
+  UNION ALL
+  SELECT m.clave, m.fecha, m.periodo, m.fuente, m.metodo_id, m.moneda, cc.categoria_id,
+         m.monto - COALESCE(s.total, 0)
+    FROM app.v_movimientos m
+    LEFT JOIN ${CATEGORIA_EFECTIVA} cc ON cc.clave = m.clave
+    LEFT JOIN (SELECT movimiento_clave, SUM(monto) AS total
+                 FROM app.consumo_partes GROUP BY 1) s ON s.movimiento_clave = m.clave
+   WHERE s.total IS NULL OR m.monto > s.total
+)`;

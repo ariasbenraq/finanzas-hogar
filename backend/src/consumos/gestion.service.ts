@@ -1,8 +1,8 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { Pool } from 'pg';
+import { Pool, type PoolClient } from 'pg';
 import { PG } from '../infra.module.js';
 import { MetodosService } from '../metodos/metodos.service.js';
-import { CATEGORIA_EFECTIVA } from './categoria.js';
+import { GASTOS } from './categoria.js';
 import { ConsumosService } from './consumos.service.js';
 
 export interface EfectivoDatos {
@@ -54,17 +54,16 @@ export class GestionService {
            FROM app.categorias ORDER BY lower(nombre)`,
       ),
       this.pg.query(
-        `SELECT cc.categoria_id,
+        `SELECT m.categoria_id,
            COALESCE(SUM(m.monto) FILTER (WHERE m.periodo = $1::date AND m.fuente = 'tarjeta' AND m.moneda = 'S'), 0)::float8 AS gastado,
            COALESCE(SUM(m.monto) FILTER (WHERE m.periodo = $1::date AND m.fuente = 'tarjeta' AND m.moneda = 'D'), 0)::float8 AS gastado_usd,
            COALESCE(SUM(m.monto) FILTER (WHERE m.periodo = $1::date AND m.fuente = 'efectivo' AND m.moneda = 'S'), 0)::float8 AS efectivo,
            COALESCE(SUM(m.monto) FILTER (WHERE m.periodo = $1::date AND m.fuente = 'efectivo' AND m.moneda = 'D'), 0)::float8 AS efectivo_usd,
            COALESCE(SUM(m.monto) FILTER (WHERE m.periodo <> $1::date AND m.fuente = 'tarjeta' AND m.moneda = 'S'
              AND (m.fecha AT TIME ZONE 'America/Lima')::date < $2::date + $3::int), 0)::float8 AS anterior
-           FROM app.v_movimientos m
-           LEFT JOIN ${CATEGORIA_EFECTIVA} cc ON cc.clave = m.clave
+           FROM ${GASTOS} m
           WHERE m.periodo IN ($1::date, ($1::date - interval '1 month')::date)
-          GROUP BY cc.categoria_id`,
+          GROUP BY m.categoria_id`,
         [periodo, previo?.inicio ?? null, dia],
       ),
       this.pg.query(`SELECT valor::float8 AS monto FROM app.config WHERE clave = 'presupuesto_tarjeta_soles'`),
@@ -171,6 +170,62 @@ export class GestionService {
     return { ok: true };
   }
 
+  // ---------- Partes de una compra ----------
+  // Serializa los cambios sobre un movimiento, para que dos envíos a la vez no superen su total.
+  private async conBloqueo<T>(clave: string, fn: (c: PoolClient) => Promise<T>): Promise<T> {
+    const cliente = await this.pg.connect();
+    try {
+      await cliente.query('BEGIN');
+      await cliente.query('SELECT pg_advisory_xact_lock(hashtext($1))', [clave]);
+      const resultado = await fn(cliente);
+      await cliente.query('COMMIT');
+      return resultado;
+    } catch (e) {
+      await cliente.query('ROLLBACK');
+      throw e;
+    } finally {
+      cliente.release();
+    }
+  }
+
+  async separarParte(clave: string, categoriaId: number, monto: number, nota: string | null) {
+    if (!/^(c|e|n):\d+$/.test(clave)) throw new BadRequestException('clave de movimiento inválida');
+    await this.validarCategoria(categoriaId);
+    const id = await this.conBloqueo(clave, async (c) => {
+      // La comparación se hace en NUMERIC para no arrastrar errores de decimales.
+      const { rows } = await c.query(
+        `SELECT (m.monto - s.total)::float8 AS libre, $2::numeric <= m.monto - s.total AS cabe
+           FROM app.v_movimientos m
+          CROSS JOIN (SELECT COALESCE(SUM(monto), 0) AS total
+                        FROM app.consumo_partes WHERE movimiento_clave = $1) s
+          WHERE m.clave = $1`,
+        [clave, monto],
+      );
+      if (!rows[0]) throw new NotFoundException('movimiento no encontrado');
+      if (!rows[0].cabe) {
+        throw new BadRequestException(`solo quedan ${Math.max(0, rows[0].libre).toFixed(2)} por separar`);
+      }
+      const { rows: nueva } = await c.query(
+        `INSERT INTO app.consumo_partes (movimiento_clave, categoria_id, monto, nota)
+         VALUES ($1, $2, $3, $4) RETURNING id`,
+        [clave, categoriaId, monto, nota],
+      );
+      return nueva[0].id as number;
+    });
+    await this.consumos.invalidar();
+    return { id };
+  }
+
+  async quitarParte(clave: string, id: number) {
+    const { rowCount } = await this.pg.query(
+      `DELETE FROM app.consumo_partes WHERE id = $1 AND movimiento_clave = $2`,
+      [id, clave],
+    );
+    if (!rowCount) throw new NotFoundException('parte no encontrada');
+    await this.consumos.invalidar();
+    return { ok: true };
+  }
+
   // ---------- Efectivo ----------
   private async validarCategoria(id: number | null) {
     if (id == null) return;
@@ -197,14 +252,32 @@ export class GestionService {
 
   async actualizarEfectivo(id: number, d: EfectivoDatos) {
     await this.validarCategoria(d.categoria_id);
-    const { rowCount } = await this.pg.query(
-      `UPDATE app.gastos_efectivo
-         SET fecha = ($2::timestamp AT TIME ZONE 'America/Lima'),
-             establecimiento = $3, monto = $4, moneda = $5, nota = $6
-       WHERE id = $1`,
-      [id, d.fecha, d.establecimiento, d.monto, d.moneda, d.nota],
-    );
-    if (!rowCount) throw new NotFoundException('gasto no encontrado');
+    await this.conBloqueo(`e:${id}`, async (c) => {
+      // Las partes ya separadas tienen que seguir cabiendo en el gasto, y en su misma moneda.
+      const { rows } = await c.query(
+        `SELECT SUM(p.monto)::float8 AS separado,
+                SUM(p.monto) > $2::numeric AS excede,
+                bool_or(e.moneda <> $3) AS cambia_moneda
+           FROM app.consumo_partes p
+           JOIN app.gastos_efectivo e ON e.id = $1
+          WHERE p.movimiento_clave = 'e:' || e.id`,
+        [id, d.monto, d.moneda],
+      );
+      if (rows[0].excede) {
+        throw new BadRequestException(`ya separaste ${rows[0].separado.toFixed(2)} de este gasto; quita partes antes de bajar el monto`);
+      }
+      if (rows[0].cambia_moneda) {
+        throw new BadRequestException('quita las partes separadas antes de cambiar la moneda');
+      }
+      const { rowCount } = await c.query(
+        `UPDATE app.gastos_efectivo
+           SET fecha = ($2::timestamp AT TIME ZONE 'America/Lima'),
+               establecimiento = $3, monto = $4, moneda = $5, nota = $6
+         WHERE id = $1`,
+        [id, d.fecha, d.establecimiento, d.monto, d.moneda, d.nota],
+      );
+      if (!rowCount) throw new NotFoundException('gasto no encontrado');
+    });
     await this.guardarCategoriaEfectivo(id, d.categoria_id);
     await this.consumos.invalidar();
     return { id, clave: `e:${id}` };
@@ -214,6 +287,7 @@ export class GestionService {
     const { rowCount } = await this.pg.query(`DELETE FROM app.gastos_efectivo WHERE id = $1`, [id]);
     if (!rowCount) throw new NotFoundException('gasto no encontrado');
     await this.pg.query(`DELETE FROM app.consumo_categoria WHERE movimiento_clave = $1`, [`e:${id}`]);
+    await this.pg.query(`DELETE FROM app.consumo_partes WHERE movimiento_clave = $1`, [`e:${id}`]);
     await this.consumos.invalidar();
     return { ok: true };
   }

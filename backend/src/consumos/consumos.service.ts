@@ -1,4 +1,4 @@
-import { CATEGORIA_EFECTIVA } from './categoria.js';
+import { CATEGORIA_EFECTIVA, GASTOS } from './categoria.js';
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { Pool } from 'pg';
 import { Redis } from 'ioredis';
@@ -203,11 +203,10 @@ export class ConsumosService {
 
       const { rows: catRows } = await this.pg.query(
         `SELECT COALESCE(k.nombre, 'Sin categoría') AS categoria,
-                COUNT(*)::int AS consumos,
+                COUNT(DISTINCT m.clave)::int AS consumos,
                 ROUND(SUM(m.monto), 2) AS total
-         FROM app.v_movimientos m
-         LEFT JOIN ${CATEGORIA_EFECTIVA} cc ON cc.clave = m.clave
-         LEFT JOIN app.categorias k ON k.id = cc.categoria_id
+         FROM ${GASTOS} m
+         LEFT JOIN app.categorias k ON k.id = m.categoria_id
          WHERE m.periodo = $1::date AND m.moneda = 'S' AND ${filtroAmbito(a)}
          GROUP BY 1
          ORDER BY total DESC`,
@@ -335,9 +334,9 @@ export class ConsumosService {
     const key = `mov:${a.clave}:${periodo}:${categoriaId ?? 'todas'}:${limit}:${offset}`;
     return this.cache(key, esActual ? 60 : 86400, async () => {
       const filtro = `m.periodo = $1::date AND ${filtroAmbito(a)}
-        AND ($2::text IS NULL
-             OR ($2 = 'sin' AND cc.categoria_id IS NULL)
-             OR cc.categoria_id::text = $2)`;
+        AND ($2::text IS NULL OR m.clave IN (
+              SELECT g.clave FROM ${GASTOS} g
+               WHERE ($2 = 'sin' AND g.categoria_id IS NULL) OR g.categoria_id::text = $2))`;
       const params = [periodo, categoriaId == null ? null : String(categoriaId)];
       const { rows } = await this.pg.query(
         `SELECT m.clave, m.manual,
@@ -348,7 +347,12 @@ export class ConsumosService {
                 cc.automatica AS categoria_automatica,
                 CASE WHEN cc.categoria_id IS NULL THEN sg.id END AS sugerencia_id,
                 CASE WHEN cc.categoria_id IS NULL THEN sg.nombre END AS sugerencia_nombre,
-                e.nota
+                e.nota,
+                (SELECT COALESCE(json_agg(json_build_object(
+                          'id', p.id, 'categoria', pk.nombre, 'monto', p.monto, 'nota', p.nota) ORDER BY p.id), '[]')
+                   FROM app.consumo_partes p
+                   JOIN app.categorias pk ON pk.id = p.categoria_id
+                  WHERE p.movimiento_clave = m.clave) AS partes
          FROM app.v_movimientos m
          LEFT JOIN ${CATEGORIA_EFECTIVA} cc ON cc.clave = m.clave
          LEFT JOIN app.categorias k ON k.id = cc.categoria_id
@@ -368,7 +372,6 @@ export class ConsumosService {
       const { rows: cuenta } = await this.pg.query(
         `SELECT COUNT(*)::int AS n
          FROM app.v_movimientos m
-         LEFT JOIN ${CATEGORIA_EFECTIVA} cc ON cc.clave = m.clave
          WHERE ${filtro}`,
         params,
       );

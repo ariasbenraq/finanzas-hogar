@@ -183,7 +183,16 @@ export interface GastoCategorias {
   sin_categoria: Gasto;
 }
 
+// Parte de una compra separada hacia otra categoría.
+export interface Parte {
+  id: number;
+  categoria: string;
+  monto: number;
+  nota: string | null;
+}
+
 export interface Movimiento {
+  partes: Parte[];
   clave: string; // 'c:<id>' consumo, 'e:<id>' efectivo manual
   manual: boolean;
   fecha_local: string;
@@ -322,6 +331,13 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ categoria_id: categoriaId }),
     }),
+  separarParte: (clave: string, categoriaId: number, monto: number, nota: string | null) =>
+    request<{ id: number }>(`/movimientos/${encodeURIComponent(clave)}/partes`, {
+      method: 'POST',
+      body: JSON.stringify({ categoria_id: categoriaId, monto, nota }),
+    }),
+  quitarParte: (clave: string, id: number) =>
+    request<{ ok: boolean }>(`/movimientos/${encodeURIComponent(clave)}/partes/${id}`, { method: 'DELETE' }),
   crearEfectivo: (d: EfectivoDatos) =>
     request<{ id: number }>('/efectivo', { method: 'POST', body: JSON.stringify(d) }),
   actualizarEfectivo: (id: number, d: EfectivoDatos) =>
