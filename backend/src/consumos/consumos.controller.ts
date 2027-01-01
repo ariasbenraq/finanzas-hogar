@@ -9,7 +9,7 @@ export class ConsumosController {
 
   private async contexto(metodo?: string, periodo?: string) {
     const a = await this.svc.ambito(metodo);
-    const p = periodo ?? (await this.svc.periodoActual(a.metodo));
+    const p = periodo ?? (await this.svc.periodoDe(a));
     if (!/^\d{4}-\d{2}-25$/.test(p)) {
       throw new BadRequestException('periodo inválido (usa AAAA-MM-25)');
     }

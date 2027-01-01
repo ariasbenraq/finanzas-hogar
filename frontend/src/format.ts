@@ -29,6 +29,14 @@ export function etiquetaPeriodo(periodo: string): string {
   }).format(fecha);
 }
 
+// "2026-09" o "2026-09-25" -> "septiembre 2026"
+export function etiquetaMes(mes: string): string {
+  const [y, m] = mes.split('-').map(Number);
+  return new Intl.DateTimeFormat('es-PE', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
+    new Date(Date.UTC(y, m - 1, 1)),
+  );
+}
+
 // "2026-09-25" -> "25 sep" (para el eje de los gráficos)
 export function etiquetaDia(dia: string): string {
   const [y, m, d] = dia.split('-').map(Number);

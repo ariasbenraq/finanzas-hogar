@@ -39,7 +39,6 @@ export interface GastoTarjeta {
 
 export interface Presupuesto {
   tarjetas?: GastoTarjeta[]; // solo en el global
-  efectivo?: { gastado: number; gastado_usd: number };
   moneda: string;
   monto: number | null;
   gastado: number;
@@ -173,12 +172,25 @@ export interface Diario {
   series: SerieDiaria[];
 }
 
+// Las categorías de tarjeta y las de efectivo son listas separadas.
+export type AmbitoCategoria = 'tarjeta' | 'efectivo';
+
 export interface CategoriaGasto {
   id: number;
   nombre: string;
+  ambito: AmbitoCategoria;
 }
 
-export interface CategoriaGastada extends CategoriaGasto, Gasto {
+// Efectivo del mes calendario en curso frente a su máximo.
+export interface EfectivoMes {
+  mes: string; // AAAA-MM
+  maximo: number | null;
+  gastado: number;
+  gastado_usd: number;
+  categorias: { id: number | null; nombre: string; gastado: number; gastado_usd: number }[];
+}
+
+export interface CategoriaGastada extends Omit<CategoriaGasto, 'ambito'>, Gasto {
   limite: number | null;
   limite_usd: number | null;
 }
@@ -186,8 +198,6 @@ export interface CategoriaGastada extends CategoriaGasto, Gasto {
 export interface Gasto {
   gastado: number; // con tarjeta, en soles
   gastado_usd: number;
-  efectivo: number;
-  efectivo_usd: number;
   anterior: number; // tarjeta en soles, ciclo anterior hasta el mismo día
 }
 
@@ -340,8 +350,8 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ limite, limite_usd: limiteUsd }),
     }),
-  crearCategoria: (nombre: string, limite: number | null) =>
-    request<CategoriaGasto>('/categorias', { method: 'POST', body: JSON.stringify({ nombre, limite }) }),
+  crearCategoria: (nombre: string, limite: number | null, ambito: AmbitoCategoria = 'tarjeta') =>
+    request<CategoriaGasto>('/categorias', { method: 'POST', body: JSON.stringify({ nombre, limite, ambito }) }),
   renombrarCategoria: (id: number, nombre: string) =>
     request<CategoriaGasto>(`/categorias/${id}`, { method: 'PUT', body: JSON.stringify({ nombre }) }),
   eliminarCategoria: (id: number) => request<{ ok: boolean }>(`/categorias/${id}`, { method: 'DELETE' }),
@@ -357,6 +367,9 @@ export const api = {
     }),
   quitarParte: (clave: string, id: number) =>
     request<{ ok: boolean }>(`/movimientos/${encodeURIComponent(clave)}/partes/${id}`, { method: 'DELETE' }),
+  efectivoMes: () => request<EfectivoMes>('/efectivo/mes'),
+  guardarMaximoEfectivo: (monto: number | null) =>
+    request<{ ok: boolean }>('/efectivo/maximo', { method: 'PUT', body: JSON.stringify({ monto }) }),
   crearEfectivo: (d: EfectivoDatos) =>
     request<{ id: number }>('/efectivo', { method: 'POST', body: JSON.stringify(d) }),
   actualizarEfectivo: (id: number, d: EfectivoDatos) =>

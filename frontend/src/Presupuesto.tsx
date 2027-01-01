@@ -30,13 +30,13 @@ export default function Presupuesto({ titulo, datos }: { titulo: string; datos: 
           Proyección {dinero(datos.proyeccion, datos.moneda)} ({Math.round((datos.proyeccion / datos.monto) * 100)}%)
         </span>
       </div>
-      {datos.tarjetas && <Detalle tarjetas={datos.tarjetas} efectivo={datos.efectivo} />}
+      {datos.tarjetas && <Detalle tarjetas={datos.tarjetas} />}
     </section>
   );
 }
 
-// Cuánto lleva cada tarjeta frente a su presupuesto y, aparte, el efectivo del ciclo.
-function Detalle({ tarjetas, efectivo }: { tarjetas: GastoTarjeta[]; efectivo: PresupuestoDatos['efectivo'] }) {
+// Cuánto lleva cada tarjeta frente a su presupuesto.
+function Detalle({ tarjetas }: { tarjetas: GastoTarjeta[] }) {
   const usd = (n: number) => (n > 0 ? ` · ${dinero(n, 'D')}` : '');
   return (
     <>
@@ -57,17 +57,6 @@ function Detalle({ tarjetas, efectivo }: { tarjetas: GastoTarjeta[]; efectivo: P
           </li>
         ))}
       </ul>
-      {efectivo && (
-        <div className="detalle-efectivo">
-          <span>
-            Efectivo del ciclo <span className="suave">(aparte del presupuesto)</span>
-          </span>
-          <span>
-            <strong>{dinero(efectivo.gastado, 'S')}</strong>
-            <span className="suave">{usd(efectivo.gastado_usd)}</span>
-          </span>
-        </div>
-      )}
     </>
   );
 }

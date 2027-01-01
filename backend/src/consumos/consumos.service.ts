@@ -7,7 +7,7 @@ import { PG, REDIS } from '../infra.module.js';
 import { MetodosService, SQL_HOY, type Metodo } from '../metodos/metodos.service.js';
 
 const PRIMER_PERIODO_COMPLETO = '2025-12-25';
-// Lo que se está mirando: una tarjeta, o el efectivo (que usa el ciclo de la principal).
+// Lo que se está mirando: una tarjeta, o el efectivo (que va por mes calendario).
 export interface Ambito {
   clave: string;
   metodo: Metodo;
@@ -54,6 +54,13 @@ export class ConsumosService {
     return { clave: String(m.id), metodo: m, efectivo: false };
   }
 
+  // El efectivo se etiqueta AAAA-MM-25 según el mes calendario, como lo hace app.v_movimientos.
+  async periodoDe(a: Ambito): Promise<string> {
+    if (!a.efectivo) return this.periodoActual(a.metodo);
+    const { rows } = await this.pg.query(`SELECT ${SQL_HOY} AS hoy`);
+    return `${(rows[0].hoy as string).slice(0, 7)}-25`;
+  }
+
   async periodoActual(m: Metodo): Promise<string> {
     const consulta = () =>
       this.pg.query(
@@ -71,7 +78,7 @@ export class ConsumosService {
   }
 
   async periodos(a: Ambito) {
-    const actual = await this.periodoActual(a.metodo);
+    const actual = await this.periodoDe(a);
     return this.cache(`periodos:${a.clave}`, 60, async () => {
       const { rows } = await this.pg.query(
         `SELECT periodo::text AS periodo, COUNT(*)::int AS consumos
@@ -82,7 +89,7 @@ export class ConsumosService {
         periodo: r.periodo as string,
         consumos: r.consumos as number,
         actual: r.periodo === actual,
-        parcial: a.metodo.es_principal && r.periodo < PRIMER_PERIODO_COMPLETO,
+        parcial: !a.efectivo && a.metodo.es_principal && r.periodo < PRIMER_PERIODO_COMPLETO,
       }));
       if (!lista.some((p) => p.actual)) {
         lista.push({ periodo: actual, consumos: 0, actual: true, parcial: false });
@@ -93,15 +100,23 @@ export class ConsumosService {
   }
 
   // Ciclo real de facturación de un periodo, con los días del ciclo y los que faltan.
-  private async cicloConDias(m: Metodo, periodo: string, esActual: boolean) {
+  private async cicloConDias(a: Ambito, periodo: string, esActual: boolean) {
     const [{ rows }, { rows: hoyRows }] = await Promise.all([
-      this.pg.query(
-        `SELECT to_char(inicio, 'YYYY-MM-DD') AS inicio,
-                to_char(cierre, 'YYYY-MM-DD') AS cierre,
-                to_char(pago, 'YYYY-MM-DD') AS pago
-         FROM app.ciclos WHERE metodo_id = $1 AND periodo = $2::date`,
-        [m.id, periodo],
-      ),
+      // El efectivo va del 1 al último día del mes y no tiene fecha de pago.
+      a.efectivo
+        ? this.pg.query(
+            `SELECT to_char(date_trunc('month', $1::date), 'YYYY-MM-DD') AS inicio,
+                    to_char(date_trunc('month', $1::date) + interval '1 month - 1 day', 'YYYY-MM-DD') AS cierre,
+                    NULL AS pago`,
+            [periodo],
+          )
+        : this.pg.query(
+            `SELECT to_char(inicio, 'YYYY-MM-DD') AS inicio,
+                    to_char(cierre, 'YYYY-MM-DD') AS cierre,
+                    to_char(pago, 'YYYY-MM-DD') AS pago
+             FROM app.ciclos WHERE metodo_id = $1 AND periodo = $2::date`,
+            [a.metodo.id, periodo],
+          ),
       this.pg.query(`SELECT ${SQL_HOY} AS hoy`),
     ]);
     const hoy = hoyRows[0].hoy as string;
@@ -135,7 +150,7 @@ export class ConsumosService {
 
   // Presupuesto global: la suma en soles de todas las tarjetas en sus ciclos con esa etiqueta.
   async presupuestoGlobal(periodo: string) {
-    const [{ rows: config }, { rows }, { rows: tarjetas }, { rows: efectivo }] = await Promise.all([
+    const [{ rows: config }, { rows }, { rows: tarjetas }] = await Promise.all([
       this.pg.query(`SELECT valor::float8 AS monto FROM app.config WHERE clave = 'presupuesto_tarjeta_soles'`),
       this.pg.query(
         `SELECT COALESCE(SUM(t.total), 0)::float8 AS gastado,
@@ -162,17 +177,10 @@ export class ConsumosService {
           ORDER BY p.es_principal DESC, p.id`,
         [periodo],
       ),
-      this.pg.query(
-        `SELECT COALESCE(SUM(monto) FILTER (WHERE moneda = 'S'), 0)::float8 AS gastado,
-                COALESCE(SUM(monto) FILTER (WHERE moneda = 'D'), 0)::float8 AS gastado_usd
-           FROM app.v_movimientos WHERE periodo = $1::date AND fuente = 'efectivo'`,
-        [periodo],
-      ),
     ]);
     return {
       ...this.presupuesto(config[0]?.monto ?? null, rows[0].gastado, rows[0].proyeccion),
       tarjetas,
-      efectivo: efectivo[0],
     };
   }
 
@@ -193,7 +201,7 @@ export class ConsumosService {
   }
 
   async resumen(a: Ambito, periodo: string) {
-    const actual = await this.periodoActual(a.metodo);
+    const actual = await this.periodoDe(a);
     const esActual = periodo === actual;
     return this.cache(`resumen:${a.clave}:${periodo}`, esActual ? 60 : 86400, async () => {
       const { rows } = await this.pg.query(
@@ -204,7 +212,7 @@ export class ConsumosService {
         [periodo],
       );
 
-      const ciclo = await this.cicloConDias(a.metodo, periodo, esActual);
+      const ciclo = await this.cicloConDias(a, periodo, esActual);
       const lineas = rows.map((r) => {
         const total = Number(r.total);
         const promedio = total / ciclo.dias_transcurridos;
@@ -300,12 +308,17 @@ export class ConsumosService {
   }
 
   async diario(a: Ambito, periodo: string) {
-    const actual = await this.periodoActual(a.metodo);
+    const actual = await this.periodoDe(a);
     const esActual = periodo === actual;
     return this.cache(`diario:${a.clave}:${periodo}`, esActual ? 60 : 86400, async () => {
       const { rows } = await this.pg.query(
         `WITH c AS (
-           SELECT inicio, cierre FROM app.ciclos WHERE metodo_id = $2 AND periodo = $1::date
+           SELECT inicio, cierre FROM app.ciclos
+            WHERE metodo_id = $2 AND periodo = $1::date AND NOT $3::boolean
+           UNION ALL
+           SELECT date_trunc('month', $1::date)::date,
+                  (date_trunc('month', $1::date) + interval '1 month - 1 day')::date
+            WHERE $3::boolean
          ), p AS (
            SELECT COALESCE((SELECT inicio FROM c), $1::date) AS inicio,
                   LEAST(COALESCE((SELECT cierre FROM c),
@@ -332,7 +345,7 @@ export class ConsumosService {
          FROM dias d CROSS JOIN series s
          LEFT JOIN agrupado a ON a.dia = d.dia AND a.categoria = s.categoria AND a.moneda = s.moneda
          ORDER BY s.categoria, s.moneda, d.dia`,
-        [periodo, a.metodo.id],
+        [periodo, a.metodo.id, a.efectivo],
       );
 
       const mapa = new Map<string, { categoria: string; moneda: string; puntos: any[] }>();
@@ -351,7 +364,7 @@ export class ConsumosService {
   }
 
   async movimientos(a: Ambito, periodo: string, categoriaId: number | 'sin' | null, limit: number, offset: number) {
-    const actual = await this.periodoActual(a.metodo);
+    const actual = await this.periodoDe(a);
     const esActual = periodo === actual;
     const key = `mov:${a.clave}:${periodo}:${categoriaId ?? 'todas'}:${limit}:${offset}`;
     return this.cache(key, esActual ? 60 : 86400, async () => {
@@ -384,7 +397,8 @@ export class ConsumosService {
             ORDER BY r.prioridad, r.id LIMIT 1
          ) v ON NOT m.manual
          LEFT JOIN app.categorias sg
-           ON lower(translate(sg.nombre, 'áéíóúÁÉÍÓÚñÑ', 'aeiouaeiounn')) = v.categoria_auto
+           ON sg.ambito = m.fuente
+          AND lower(translate(sg.nombre, 'áéíóúÁÉÍÓÚñÑ', 'aeiouaeiounn')) = v.categoria_auto
          LEFT JOIN app.gastos_efectivo e ON m.clave = 'e:' || e.id
          WHERE ${filtro}
          ORDER BY m.fecha DESC, m.clave DESC

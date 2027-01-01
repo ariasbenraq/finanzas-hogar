@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { api, type Asignacion, type Banco, Metodo, Presupuesto, Resumen } from './api';
+import { api, type Asignacion, type Banco, type CategoriaGasto, Metodo, Presupuesto, Resumen } from './api';
 import { useAuth } from './auth';
 import { CicloEditor } from './Ciclo';
 import { BancoForm } from './Banco';
 import { PresupuestoGlobalForm } from './Presupuesto';
 import MetodosPago from './MetodosPago';
+import { EfectivoAjustes } from './Efectivo';
 
 interface Props {
   metodos: Metodo[];
@@ -14,11 +15,12 @@ interface Props {
   banco: Banco | null;
   onBanco: (b: Banco) => void;
   global: Presupuesto | null;
+  categorias: CategoriaGasto[];
   onCambio: () => void;
 }
 
 export default function Ajustes(props: Props) {
-  const { metodos, selector, metodo, resumen, banco, onBanco, global, onCambio } = props;
+  const { metodos, selector, metodo, resumen, banco, onBanco, global, categorias, onCambio } = props;
   const { email, logout } = useAuth();
   const [asignacion, setAsignacion] = useState<Asignacion | null>(null);
   // Se vuelve a pedir cuando cambian las tarjetas o el presupuesto global.
@@ -36,9 +38,11 @@ export default function Ajustes(props: Props) {
           onCambio={onCambio}
         />}
 
+      <EfectivoAjustes categorias={categorias} onCambio={onCambio} />
+
       <h2 className="nota-seccion">Corte y datos del banco</h2>
       {selector}
-      {!metodo && <p className="suave">El efectivo usa el ciclo de la tarjeta principal.</p>}
+      {!metodo && <p className="suave">El efectivo va por mes calendario: no tiene corte ni datos del banco.</p>}
       {metodo && resumen && (
         <CicloEditor
           key={`${metodo.id}${resumen.periodo}${resumen.ciclo.cierre}`}

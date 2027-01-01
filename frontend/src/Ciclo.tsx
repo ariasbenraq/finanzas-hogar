@@ -1,17 +1,17 @@
 import { useState } from 'react';
 import { api, type Resumen } from './api';
 import { soloEntero } from './entrada';
-import { etiquetaPeriodo } from './format';
+import { etiquetaMes, etiquetaPeriodo } from './format';
 
 // Resumen del ciclo de facturación: avance de días y cuánto falta para pagar.
-export default function Ciclo({ resumen }: { resumen: Resumen }) {
+export default function Ciclo({ resumen, mensual = false }: { resumen: Resumen; mensual?: boolean }) {
   const c = resumen.ciclo;
   const pct = c.dias_ciclo > 0 ? Math.min(100, (c.dias_transcurridos / c.dias_ciclo) * 100) : 0;
   return (
     <section className="tarjeta ciclo">
       <div className="fila-cabecera">
         <div>
-          <h2>Ciclo {etiquetaPeriodo(resumen.periodo)}</h2>
+          <h2>{mensual ? `Mes de ${etiquetaMes(resumen.periodo)}` : `Ciclo ${etiquetaPeriodo(resumen.periodo)}`}</h2>
           <p className="suave">
             {etiquetaPeriodo(c.inicio)} → {etiquetaPeriodo(c.cierre)}
           </p>
@@ -21,7 +21,7 @@ export default function Ciclo({ resumen }: { resumen: Resumen }) {
       <div
         className="barra-avance ciclo-barra"
         role="progressbar"
-        aria-label="Días del ciclo"
+        aria-label={mensual ? 'Días del mes' : 'Días del ciclo'}
         aria-valuemin={0}
         aria-valuemax={c.dias_ciclo}
         aria-valuenow={c.dias_transcurridos}

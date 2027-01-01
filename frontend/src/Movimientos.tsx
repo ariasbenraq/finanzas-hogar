@@ -83,7 +83,7 @@ export default function Movimientos({ metodo, selector, periodos, periodo, onPer
     <div className="pagina">
       {selector}
       <section className="filtros" aria-label="Filtros">
-        {periodos && periodos.length > 0 && <SelectorPeriodo periodos={periodos} valor={periodo} onChange={onPeriodo} />}
+        {periodos && periodos.length > 0 && <SelectorPeriodo periodos={periodos} valor={periodo} onChange={onPeriodo} mensual={metodo === 'efectivo'} />}
         <select
           aria-label="Clasificación"
           value={categoriaId}
@@ -91,11 +91,13 @@ export default function Movimientos({ metodo, selector, periodos, periodo, onPer
         >
           <option value="">Todas las categorías</option>
           <option value="sin">Sin categoría</option>
-          {categorias.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.nombre}
-            </option>
-          ))}
+          {categorias
+            .filter((c) => c.ambito === (metodo === 'efectivo' ? 'efectivo' : 'tarjeta'))
+            .map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.nombre}
+              </option>
+            ))}
         </select>
       </section>
 
@@ -142,7 +144,7 @@ export default function Movimientos({ metodo, selector, periodos, periodo, onPer
                       <option value="">
                         Sin categoría{m.sugerencia_nombre ? ` (sugerida: ${m.sugerencia_nombre})` : ''}
                       </option>
-                      {categorias.map((c) => (
+                      {categorias.filter((c) => c.ambito === m.categoria).map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.nombre}
                         </option>
@@ -173,7 +175,7 @@ export default function Movimientos({ metodo, selector, periodos, periodo, onPer
                     </div>
                   )}
                 </div>
-                {dividiendo === m.clave && <DividirCompra movimiento={m} categorias={categorias} onCambio={onCambio} />}
+                {dividiendo === m.clave && <DividirCompra movimiento={m} categorias={categorias.filter((c) => c.ambito === m.categoria)} onCambio={onCambio} />}
               </li>
             ))}
           </ul>
