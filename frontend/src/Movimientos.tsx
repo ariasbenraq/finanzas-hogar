@@ -1,200 +1,321 @@
 import { useEffect, useState } from 'react';
-import { api, type CategoriaGasto, type Movimiento, type MovimientosPagina, type Periodo } from './api';
-import { dinero, etiquetaFechaHora } from './format';
-import SelectorPeriodo from './SelectorPeriodo';
+import { api, type CategoriaGasto, type Metodo, type Movimiento, type MovimientosPagina, type Periodo, type Resumen } from './api';
+import { dinero, etiquetaDia, hoyLima } from './format';
+import { PeriodoPlegable } from './SelectorPeriodo';
+import SelectorMetodo from './SelectorMetodo';
 import DividirCompra, { restoDe } from './DividirCompra';
-import type { ReactNode } from 'react';
 
 const PAGINA = 25;
 
 interface Props {
-  metodo: string; // id de tarjeta o 'efectivo'
-  selector: ReactNode;
-  periodos: Periodo[] | null;
-  periodo: string;
-  onPeriodo: (p: string) => void;
+  metodos: Metodo[];
   version: number;
   categorias: CategoriaGasto[];
   onCambio: () => void;
   onEditar: (m: Movimiento) => void;
 }
 
-// Registro de movimientos del periodo de una tarjeta o del efectivo.
-export default function Movimientos({ metodo, selector, periodos, periodo, onPeriodo, version, categorias, onCambio, onEditar }: Props) {
+function etiquetaGrupo(dia: string): string {
+  const hoy = hoyLima();
+  if (dia === hoy) return 'Hoy';
+  if (dia === new Date(Date.parse(hoy) - 86_400_000).toISOString().slice(0, 10)) return 'Ayer';
+  return etiquetaDia(dia).replace('-', ' ');
+}
+
+// Barras de los últimos 7 días que tienen sentido: hasta hoy, o hasta el último gasto del periodo.
+function PorDia({ porDia, actual }: { porDia: { dia: string; monto: number }[]; actual: boolean }) {
+  const fin = actual ? hoyLima() : porDia.at(-1)?.dia;
+  if (!fin) return null;
+  const semana = Array.from({ length: 7 }, (_, i) => {
+    const dia = new Date(Date.parse(fin) - (6 - i) * 86_400_000).toISOString().slice(0, 10);
+    return { dia, monto: porDia.filter((g) => g.dia === dia).reduce((s, g) => s + g.monto, 0) };
+  });
+  const max = Math.max(...semana.map((d) => d.monto));
+  if (max <= 0) return null;
+  return (
+    <div className="barras-dia" role="img" aria-label={`Gasto por día: ${semana.map((d) => `${etiquetaDia(d.dia)} ${dinero(d.monto, 'S')}`).join(', ')}`}>
+      {semana.map((d) => (
+        <div key={d.dia} className={d.monto === max ? 'mayor' : ''}>
+          <div style={{ height: `${Math.max(3, (d.monto / max) * 56)}px` }} />
+          <span>{Number(d.dia.slice(8))}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Movimientos del periodo: juntos o por método. Al tocar uno se abre lo que se puede hacer con él.
+export default function Movimientos({ metodos, version, categorias, onCambio, onEditar }: Props) {
+  const [filtro, setFiltro] = useState('todo');
+  const [periodos, setPeriodos] = useState<Periodo[] | null>(null);
+  const [periodo, setPeriodo] = useState('');
   const [categoriaId, setCategoriaId] = useState('');
-  const [errorAccion, setErrorAccion] = useState<string | null>(null);
   const [pagina, setPagina] = useState(0);
-  const [dividiendo, setDividiendo] = useState<string | null>(null); // clave con el panel abierto
+  const [abierto, setAbierto] = useState<string | null>(null);
+  const [dividiendo, setDividiendo] = useState(false);
   const [datos, setDatos] = useState<MovimientosPagina | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorAccion, setErrorAccion] = useState<string | null>(null);
+  const [resumen, setResumen] = useState<Resumen | null>(null); // solo para las fechas del ciclo
 
-  // Al cambiar de periodo volvemos a la primera página.
+  // "Todo" usa los ciclos de la tarjeta principal; el efectivo, sus meses.
+  const fuentePeriodos = filtro === 'todo' ? String(metodos[0]?.id ?? '') : filtro;
+  const efectivo = filtro === 'efectivo';
+
   useEffect(() => {
-    setPagina(0);
-  }, [periodo]);
+    if (!fuentePeriodos) return;
+    let vigente = true;
+    api
+      .periodos(fuentePeriodos)
+      .then((ps) => {
+        if (!vigente) return;
+        setPeriodos(ps);
+        // Se conserva el periodo si también existe en la nueva lista.
+        setPeriodo((p) => (ps.some((x) => x.periodo === p) ? p : ((ps.find((x) => x.actual) ?? ps[0])?.periodo ?? '')));
+      })
+      .catch((e: Error) => vigente && setError(e.message));
+    return () => {
+      vigente = false;
+    };
+  }, [fuentePeriodos, version]);
 
   useEffect(() => {
     if (!periodo) return;
     let vigente = true;
     setError(null);
     api
-      .movimientos({
-        metodo,
-        periodo,
-        categoriaId: categoriaId || null,
-        limit: PAGINA,
-        offset: pagina * PAGINA,
-      })
+      .movimientos({ metodo: filtro, periodo, categoriaId: categoriaId || null, limit: PAGINA, offset: pagina * PAGINA })
       .then((d) => vigente && setDatos(d))
       .catch((e: Error) => vigente && setError(e.message));
     return () => {
       vigente = false;
     };
-  }, [metodo, periodo, categoriaId, pagina, version]);
+  }, [filtro, periodo, categoriaId, pagina, version]);
 
-  async function asignar(m: Movimiento, valor: string) {
-    setErrorAccion(null);
-    try {
-      await api.asignarCategoria(m.clave, valor ? Number(valor) : null);
-      onCambio();
-    } catch (e) {
-      setErrorAccion((e as Error).message);
-    }
-  }
+  useEffect(() => {
+    if (!periodo || efectivo || !fuentePeriodos) return;
+    let vigente = true;
+    api
+      .resumen(fuentePeriodos, periodo)
+      .then((r) => vigente && setResumen(r))
+      .catch(() => vigente && setResumen(null));
+    return () => {
+      vigente = false;
+    };
+  }, [fuentePeriodos, periodo, efectivo, version]);
+  const ciclo = resumen?.periodo === periodo ? resumen.ciclo : null;
 
-  async function eliminar(m: Movimiento) {
-    if (!window.confirm(`¿Eliminar el gasto en efectivo "${m.establecimiento}"?`)) return;
-    setErrorAccion(null);
-    try {
-      await api.eliminarEfectivo(Number(m.clave.slice(2)));
-      onCambio();
-    } catch (e) {
-      setErrorAccion((e as Error).message);
-    }
-  }
-
-  const totalPaginas = datos ? Math.max(1, Math.ceil(datos.total / PAGINA)) : 1;
-  const cambiarFiltro = (fn: () => void) => {
-    fn();
+  const reiniciar = () => {
     setPagina(0);
+    setAbierto(null);
+    setDatos(null);
   };
 
+  async function ejecutar(fn: () => Promise<unknown>) {
+    setErrorAccion(null);
+    try {
+      await fn();
+      onCambio();
+    } catch (e) {
+      setErrorAccion((e as Error).message);
+    }
+  }
+
+  const nombreMetodo = (m: Movimiento) =>
+    m.categoria === 'efectivo' ? 'Efectivo' : (metodos.find((x) => x.id === m.metodo_id)?.nombre ?? 'Tarjeta');
+
+  const detalle = (m: Movimiento) => {
+    if (m.partes.length > 0) return `Dividida en ${m.partes.length + (restoDe(m) > 0 ? 1 : 0)}`;
+    return m.categoria_nombre ?? 'Sin categoría';
+  };
+
+  // El total de "Todo" es solo de tarjetas, como el presupuesto; el efectivo se mira aparte.
+  const fuente = efectivo ? 'efectivo' : 'tarjeta';
+  const propios = datos?.por_dia.filter((g) => g.fuente === fuente) ?? [];
+  const suma = (moneda: string) => propios.filter((g) => g.moneda === moneda).reduce((s, g) => s + g.monto, 0);
+  const titulo = efectivo
+    ? 'Gastado en efectivo'
+    : filtro === 'todo'
+      ? 'Gastado con tarjetas'
+      : `Gastado con ${metodos.find((m) => String(m.id) === filtro)?.nombre ?? 'la tarjeta'}`;
+
+  const totalPaginas = datos ? Math.max(1, Math.ceil(datos.total / PAGINA)) : 1;
+  const mayor = Math.max(1, ...(datos?.items.map((m) => m.monto) ?? []));
+  const opciones = categorias.filter((c) => filtro === 'todo' || c.ambito === fuente);
+
   return (
-    <div className="pagina">
-      {selector}
-      <section className="filtros" aria-label="Filtros">
-        {periodos && periodos.length > 0 && <SelectorPeriodo periodos={periodos} valor={periodo} onChange={onPeriodo} mensual={metodo === 'efectivo'} />}
-        <select
-          aria-label="Clasificación"
-          value={categoriaId}
-          onChange={(e) => cambiarFiltro(() => setCategoriaId(e.target.value))}
-        >
-          <option value="">Todas las categorías</option>
-          <option value="sin">Sin categoría</option>
-          {categorias
-            .filter((c) => c.ambito === (metodo === 'efectivo' ? 'efectivo' : 'tarjeta'))
-            .map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.nombre}
-              </option>
-            ))}
-        </select>
-      </section>
+    <div className="pagina movimientos">
+      {periodos && periodo && (
+        <PeriodoPlegable
+          periodos={periodos}
+          valor={periodo}
+          mensual={efectivo}
+          inicio={ciclo?.inicio}
+          cierre={ciclo?.cierre}
+          onChange={(p) => {
+            setPeriodo(p);
+            reiniciar();
+          }}
+        />
+      )}
 
       {datos && (
-        <p className="suave conteo" aria-live="polite">
-          {datos.total} {datos.total === 1 ? 'movimiento' : 'movimientos'}
-        </p>
+        <section className="principal">
+          <p className="suave">{titulo}</p>
+          <p className="cifra">{dinero(suma('S'), 'S')}</p>
+          {suma('D') > 0 && <p className="suave">además {dinero(suma('D'), 'D')}</p>}
+        </section>
       )}
+
+      <SelectorMetodo
+        conTodo
+        metodos={metodos}
+        valor={filtro}
+        onChange={(v) => {
+          setFiltro(v);
+          setCategoriaId('');
+          reiniciar();
+        }}
+      />
+
+      {datos && (
+        <PorDia
+          porDia={propios.filter((g) => g.moneda === 'S')}
+          actual={!!periodos?.find((p) => p.periodo === periodo)?.actual}
+        />
+      )}
+
+      <select
+        aria-label="Categoría"
+        value={categoriaId}
+        onChange={(e) => {
+          setCategoriaId(e.target.value);
+          reiniciar();
+        }}
+      >
+        <option value="">Todas las categorías</option>
+        <option value="sin">Sin categoría</option>
+        {opciones.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.nombre}
+            {filtro === 'todo' && c.ambito === 'efectivo' ? ' (efectivo)' : ''}
+          </option>
+        ))}
+      </select>
+
       {(error || errorAccion) && (
         <p className="error" role="alert">
           {error ?? errorAccion}
         </p>
       )}
       {!error && !datos && <p className="suave">Cargando…</p>}
-      {datos && datos.items.length === 0 && (
-        <p className="vacio suave">Sin movimientos con estos filtros.</p>
-      )}
+      {datos && datos.items.length === 0 && <p className="vacio suave">Sin movimientos con estos filtros.</p>}
 
       {datos && datos.items.length > 0 && (
         <>
           <ul className="movs">
-            {datos.items.map((m) => (
-              <li key={m.clave} className="mov tarjeta">
-                <div className="mov-fila">
-                  <div className="mov-info">
-                    <strong className="mov-nombre">{m.establecimiento ?? '—'}</strong>
-                    <span className="suave mov-fecha">
-                      {etiquetaFechaHora(m.fecha_local)} ·{' '}
-                      <span className={m.categoria === 'efectivo' ? 'pildora verde' : 'pildora'}>
-                        {m.categoria === 'efectivo' ? 'Efectivo' : 'Tarjeta'}
-                      </span>
-                    </span>
-                  </div>
-                  <span className="mov-monto">{dinero(m.monto, m.moneda)}</span>
-                </div>
-                <div className="mov-fila mov-pie">
-                  {(m.partes.length === 0 || restoDe(m) > 0) && (
-                    <select
-                      className="select-categoria"
-                      aria-label={`Categoría de ${m.establecimiento ?? 'movimiento'}`}
-                      value={m.categoria_id ?? ''}
-                      onChange={(e) => void asignar(m, e.target.value)}
+            {datos.items.map((m, i) => {
+              const dia = m.fecha_local.slice(0, 10);
+              const esAbierto = abierto === m.clave;
+              return (
+                <li key={m.clave}>
+                  {dia !== datos.items[i - 1]?.fecha_local.slice(0, 10) && <h2 className="grupo-dia">{etiquetaGrupo(dia)}</h2>}
+                  <div className={`mov ${esAbierto ? 'abierto' : ''}`}>
+                    <button
+                      type="button"
+                      className="mov-fila"
+                      aria-expanded={esAbierto}
+                      onClick={() => {
+                        setAbierto(esAbierto ? null : m.clave);
+                        setDividiendo(false);
+                      }}
                     >
-                      <option value="">
-                        Sin categoría{m.sugerencia_nombre ? ` (sugerida: ${m.sugerencia_nombre})` : ''}
-                      </option>
-                      {categorias.filter((c) => c.ambito === m.categoria).map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.nombre}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  {m.categoria_automatica && restoDe(m) > 0 && <span className="pildora gris">automática</span>}
-                  <button
-                    type="button"
-                    className="secundario"
-                    aria-expanded={dividiendo === m.clave}
-                    onClick={() => setDividiendo(dividiendo === m.clave ? null : m.clave)}
-                  >
-                    {dividiendo === m.clave
-                      ? 'Cerrar'
-                      : m.partes.length > 0
-                        ? `Dividida en ${m.partes.length + (restoDe(m) > 0 ? 1 : 0)}`
-                        : 'Dividir'}
-                  </button>
-                  {m.manual && (
-                    <div className="acciones-fila">
-                      <button className="secundario" onClick={() => onEditar(m)}>
-                        Editar
-                      </button>
-                      <button className="peligro" onClick={() => void eliminar(m)}>
-                        Eliminar
-                      </button>
-                    </div>
-                  )}
-                </div>
-                {dividiendo === m.clave && <DividirCompra movimiento={m} categorias={categorias.filter((c) => c.ambito === m.categoria)} onCambio={onCambio} />}
-              </li>
-            ))}
+                      <span className="mov-info">
+                        <strong className="mov-nombre">{m.establecimiento ?? '—'}</strong>
+                        <span className="suave mov-detalle">
+                          {m.categoria_nombre == null && m.partes.length === 0 && <span aria-hidden="true">⚠ </span>}
+                          {detalle(m)} · {nombreMetodo(m)}
+                        </span>
+                      </span>
+                      <span className="mov-cifra">
+                        <span className="mov-monto">{dinero(m.monto, m.moneda)}</span>
+                        <span className="mov-peso" aria-hidden="true" style={{ width: `${Math.max(6, (m.monto / mayor) * 64)}px` }} />
+                      </span>
+                    </button>
+
+                    {esAbierto && (
+                      <div className="mov-acciones">
+                        <p className="suave mov-detalle">
+                          {m.fecha_local.slice(11)}
+                          {m.categoria_automatica ? ' · categoría automática' : ''}
+                          {m.nota ? ` · ${m.nota}` : ''}
+                        </p>
+                        {(m.partes.length === 0 || restoDe(m) > 0) && (
+                          <select
+                            aria-label={`Categoría de ${m.establecimiento ?? 'movimiento'}`}
+                            value={m.categoria_id ?? ''}
+                            onChange={(e) =>
+                              void ejecutar(() => api.asignarCategoria(m.clave, e.target.value ? Number(e.target.value) : null))
+                            }
+                          >
+                            <option value="">
+                              Sin categoría{m.sugerencia_nombre ? ` (sugerida: ${m.sugerencia_nombre})` : ''}
+                            </option>
+                            {categorias
+                              .filter((c) => c.ambito === m.categoria)
+                              .map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.nombre}
+                                </option>
+                              ))}
+                          </select>
+                        )}
+                        <div className="acciones-fila">
+                          <button type="button" className="secundario" aria-expanded={dividiendo} onClick={() => setDividiendo(!dividiendo)}>
+                            {dividiendo ? 'Cerrar división' : 'Dividir'}
+                          </button>
+                          {m.manual && (
+                            <>
+                              <button type="button" className="secundario" onClick={() => onEditar(m)}>
+                                Editar
+                              </button>
+                              <button
+                                type="button"
+                                className="peligro"
+                                onClick={() => {
+                                  if (window.confirm(`¿Eliminar el gasto en efectivo "${m.establecimiento}"?`))
+                                    void ejecutar(() => api.eliminarEfectivo(Number(m.clave.slice(2))));
+                                }}
+                              >
+                                Eliminar
+                              </button>
+                            </>
+                          )}
+                        </div>
+                        {dividiendo && (
+                          <DividirCompra movimiento={m} categorias={categorias.filter((c) => c.ambito === m.categoria)} onCambio={onCambio} />
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
 
-          <footer className="paginacion">
-            <button className="secundario" disabled={pagina === 0} onClick={() => setPagina((p) => p - 1)}>
-              Anterior
-            </button>
-            <span className="suave">
-              {pagina + 1} / {totalPaginas}
-            </span>
-            <button
-              className="secundario"
-              disabled={pagina + 1 >= totalPaginas}
-              onClick={() => setPagina((p) => p + 1)}
-            >
-              Siguiente
-            </button>
-          </footer>
+          {totalPaginas > 1 && (
+            <footer className="paginacion">
+              <button className="secundario" disabled={pagina === 0} onClick={() => setPagina((p) => p - 1)}>
+                Anterior
+              </button>
+              <span className="suave">
+                {pagina + 1} / {totalPaginas}
+              </span>
+              <button className="secundario" disabled={pagina + 1 >= totalPaginas} onClick={() => setPagina((p) => p + 1)}>
+                Siguiente
+              </button>
+            </footer>
+          )}
         </>
       )}
     </div>
