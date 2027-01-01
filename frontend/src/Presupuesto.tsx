@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react';
-import { api, type Asignacion, type GastoTarjeta, type Metodo, type Presupuesto as PresupuestoDatos } from './api';
+import { api, type Asignacion, type Metodo, type Presupuesto as PresupuestoDatos } from './api';
 import { soloMonto } from './entrada';
 import { dinero } from './format';
 
@@ -30,34 +30,7 @@ export default function Presupuesto({ titulo, datos }: { titulo: string; datos: 
           Proyección {dinero(datos.proyeccion, datos.moneda)} ({Math.round((datos.proyeccion / datos.monto) * 100)}%)
         </span>
       </div>
-      {datos.tarjetas && <Detalle tarjetas={datos.tarjetas} />}
     </section>
-  );
-}
-
-// Cuánto lleva cada tarjeta frente a su presupuesto.
-function Detalle({ tarjetas }: { tarjetas: GastoTarjeta[] }) {
-  const usd = (n: number) => (n > 0 ? ` · ${dinero(n, 'D')}` : '');
-  return (
-    <>
-      <ul className="detalle-tarjetas">
-        {tarjetas.map((t) => (
-          <li key={t.id}>
-            <span>
-              <span className="punto" style={{ background: t.color }} />
-              {t.nombre}
-            </span>
-            <span className={t.presupuesto != null && t.gastado > t.presupuesto ? 'error' : undefined}>
-              <strong>{dinero(t.gastado, 'S')}</strong>
-              <span className="suave">
-                {t.presupuesto != null ? ` de ${dinero(t.presupuesto, 'S')}` : ' · sin presupuesto'}
-                {usd(t.gastado_usd)}
-              </span>
-            </span>
-          </li>
-        ))}
-      </ul>
-    </>
   );
 }
 

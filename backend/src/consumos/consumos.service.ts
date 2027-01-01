@@ -12,9 +12,20 @@ export interface Ambito {
   clave: string;
   metodo: Metodo;
   efectivo: boolean;
+  todo?: boolean; // solo en movimientos: tarjetas y efectivo juntos
 }
 
 // Condición sobre app.v_movimientos (alias m); el id viene de la base, no del cliente.
+// "todo" junta las compras con tarjeta del ciclo y el efectivo gastado entre las fechas del ciclo
+// de la tarjeta principal ($1 es el periodo).
+const filtroMovimientos = (a: Ambito) =>
+  a.todo
+    ? `((m.fuente = 'tarjeta' AND m.periodo = $1::date) OR (m.fuente = 'efectivo' AND EXISTS (
+          SELECT 1 FROM app.ciclos ci
+           WHERE ci.metodo_id = ${Number(a.metodo.id)} AND ci.periodo = $1::date
+             AND (m.fecha AT TIME ZONE 'America/Lima')::date BETWEEN ci.inicio AND ci.cierre)))`
+    : `m.periodo = $1::date AND ${filtroAmbito(a)}`;
+
 const filtroAmbito = (a: Ambito) =>
   a.efectivo ? `m.fuente = 'efectivo'` : `m.fuente = 'tarjeta' AND m.metodo_id = ${Number(a.metodo.id)}`;
 
@@ -368,7 +379,7 @@ export class ConsumosService {
     const esActual = periodo === actual;
     const key = `mov:${a.clave}:${periodo}:${categoriaId ?? 'todas'}:${limit}:${offset}`;
     return this.cache(key, esActual ? 60 : 86400, async () => {
-      const filtro = `m.periodo = $1::date AND ${filtroAmbito(a)}
+      const filtro = `${filtroMovimientos(a)}
         AND ($2::text IS NULL OR m.clave IN (
               SELECT g.clave FROM ${GASTOS} g
                WHERE ($2 = 'sin' AND g.categoria_id IS NULL) OR g.categoria_id::text = $2))`;
@@ -377,7 +388,7 @@ export class ConsumosService {
         `SELECT m.clave, m.manual,
                 to_char(m.fecha AT TIME ZONE 'America/Lima', 'YYYY-MM-DD"T"HH24:MI') AS fecha_local,
                 m.establecimiento, m.monto::float8 AS monto, m.moneda,
-                m.fuente AS categoria,
+                m.fuente AS categoria, m.metodo_id,
                 cc.categoria_id, k.nombre AS categoria_nombre,
                 cc.automatica AS categoria_automatica,
                 CASE WHEN cc.categoria_id IS NULL THEN sg.id END AS sugerencia_id,
@@ -411,7 +422,17 @@ export class ConsumosService {
          WHERE ${filtro}`,
         params,
       );
-      return { periodo, total: cuenta[0].n as number, limit, offset, items: rows };
+      // Gasto del filtro completo (no solo de la página). Con una categoría, solo sus partes.
+      const { rows: porDia } = await this.pg.query(
+        `SELECT to_char(g.fecha AT TIME ZONE 'America/Lima', 'YYYY-MM-DD') AS dia, g.fuente, g.moneda,
+                SUM(g.monto)::float8 AS monto
+           FROM ${GASTOS} g
+          WHERE g.clave IN (SELECT m.clave FROM app.v_movimientos m WHERE ${filtro})
+            AND ($2::text IS NULL OR ($2 = 'sin' AND g.categoria_id IS NULL) OR g.categoria_id::text = $2)
+          GROUP BY 1, 2, 3 ORDER BY 1`,
+        params,
+      );
+      return { periodo, total: cuenta[0].n as number, limit, offset, items: rows, por_dia: porDia };
     });
   }
 

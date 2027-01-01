@@ -228,6 +228,7 @@ export interface Movimiento {
   monto: number;
   moneda: string;
   categoria: string; // fuente: tarjeta | efectivo
+  metodo_id: number | null;
   categoria_id: number | null;
   categoria_nombre: string | null;
   categoria_automatica: boolean | null;
@@ -242,6 +243,8 @@ export interface MovimientosPagina {
   limit: number;
   offset: number;
   items: Movimiento[];
+  // Gasto de todo el filtro, por día.
+  por_dia: { dia: string; fuente: string; moneda: string; monto: number }[];
 }
 
 export interface EfectivoDatos {

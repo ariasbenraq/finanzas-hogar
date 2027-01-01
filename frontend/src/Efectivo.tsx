@@ -3,29 +3,27 @@ import { api, type CategoriaGasto, type EfectivoMes } from './api';
 import { soloMonto } from './entrada';
 import { dinero, etiquetaMes } from './format';
 
-// Bloque del Resumen: cuánto queda del efectivo del mes y en qué se fue.
-export function EfectivoResumen({ datos }: { datos: EfectivoMes }) {
+// Bloque del Resumen: cuánto queda del efectivo del mes y en qué se fue. Al tocarlo abre su detalle.
+export function EfectivoResumen({ datos, onAbrir }: { datos: EfectivoMes; onAbrir: () => void }) {
   const { maximo, gastado, gastado_usd } = datos;
   const queda = maximo == null ? null : Math.round((maximo - gastado) * 100) / 100;
   const excedido = queda != null && queda < 0;
   return (
-    <section className={`tarjeta verde presupuesto ${excedido ? 'excedido' : ''}`}>
-      <div className="fila-cabecera">
-        <h2>Efectivo · {etiquetaMes(datos.mes)}</h2>
-        {excedido && <span className="pildora rojo">⚠ Excedido</span>}
-      </div>
-      <p className="presupuesto-cifras">
-        <strong>{dinero(Math.abs(queda ?? gastado), 'S')}</strong>
-        <span className="suave">
-          {queda == null ? ' gastado' : excedido ? ` por encima de ${dinero(maximo!, 'S')}` : ` te quedan de ${dinero(maximo!, 'S')}`}
+    <section className={`tarjeta bloque-efectivo ${excedido ? 'excedido' : ''}`}>
+      <button type="button" className="fila-enlace" onClick={onAbrir}>
+        <strong>Efectivo · {etiquetaMes(datos.mes).slice(0, 3)}.</strong>
+        <span>
+          {queda == null ? 'gastado ' : excedido ? '⚠ excedido por ' : 'quedan '}
+          <strong>{dinero(Math.abs(queda ?? gastado), 'S')}</strong>
+          {maximo != null && ` de ${dinero(maximo, 'S')}`} <span aria-hidden="true">›</span>
         </span>
-      </p>
+      </button>
       {maximo != null && (
-        <div className="barra-avance">
-          <div className="barra-relleno" style={{ width: `${Math.min(100, (gastado / maximo) * 100)}%` }} />
+        <div className="barra-avance" aria-hidden="true">
+          <div className="barra-relleno" style={{ width: `${Math.min(100, maximo > 0 ? (gastado / maximo) * 100 : 100)}%` }} />
         </div>
       )}
-      <ul className="detalle-tarjetas">
+      <ul className="lista-cifras">
         {datos.categorias.map((c) => (
           <li key={c.id ?? 'sin'}>
             <span>{c.nombre}</span>

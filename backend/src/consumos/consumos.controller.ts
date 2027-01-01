@@ -49,8 +49,9 @@ export class ConsumosController {
     }
     const lim = Math.min(Math.max(parseInt(limit ?? '50', 10) || 50, 1), 200);
     const off = Math.max(parseInt(offset ?? '0', 10) || 0, 0);
-    const { a, p } = await this.contexto(metodo, periodo);
-    return this.svc.movimientos(a, p, catId, lim, off);
+    const todo = metodo === 'todo';
+    const { a, p } = await this.contexto(todo ? undefined : metodo, periodo);
+    return this.svc.movimientos(todo ? { ...a, clave: 'todo', todo } : a, p, catId, lim, off);
   }
 
   @Get('presupuesto-global')

@@ -15,6 +15,7 @@ import {
 import SelectorMetodo from './SelectorMetodo';
 import { useRuta, type Ruta } from './ruta';
 import Dashboard from './Dashboard';
+import DetalleMetodo from './DetalleMetodo';
 import EfectivoForm from './EfectivoForm';
 import Movimientos from './Movimientos';
 import Ajustes from './Ajustes';
@@ -47,6 +48,7 @@ export default function Shell() {
   const [error, setError] = useState<string | null>(null);
   const [efectivoMes, setEfectivoMes] = useState<EfectivoMes | null>(null);
   const [gasto, setGasto] = useState<GastoCategorias | null>(null);
+  const [detalle, setDetalle] = useState(false); // Resumen: viendo una tarjeta o el efectivo
   const [editando, setEditando] = useState<Movimiento | null>(null);
   const refrescar = () => setVersion((v) => v + 1);
 
@@ -57,8 +59,9 @@ export default function Shell() {
 
   // Al cambiar de tarjeta se descartan los datos de la anterior.
   const elegir = (v: string) => {
-    if (v === vista) return;
+    const misma = (v || String(activos[0]?.id ?? '')) === vista;
     setElegido(v);
+    if (misma) return;
     setPeriodos(null);
     setPeriodo('');
     setResumen(null);
@@ -73,15 +76,28 @@ export default function Shell() {
   }, [version]);
 
   useEffect(() => {
-    if (ruta !== 'resumen') return;
+    if (ruta !== 'resumen' && ruta !== 'registrar') return;
     api.efectivoMes().then(setEfectivoMes).catch((e: Error) => setError(e.message));
   }, [ruta, version]);
 
-  // Gasto del ciclo actual, para el aviso del Resumen. Si falla, simplemente no hay aviso.
+  // Gasto por categoría del ciclo visto, para el Resumen y su aviso. Si falla, no se muestran.
+  const periodoGasto = vista === 'efectivo' ? '' : periodo;
   useEffect(() => {
     if (ruta !== 'resumen') return;
-    api.gastoCategorias('').then(setGasto).catch(() => setGasto(null));
-  }, [ruta, version]);
+    let vigente = true;
+    api
+      .gastoCategorias(periodoGasto)
+      .then((g) => vigente && setGasto(g))
+      .catch(() => vigente && setGasto(null));
+    return () => {
+      vigente = false;
+    };
+  }, [ruta, periodoGasto, version]);
+
+  // El inicio siempre muestra la tarjeta principal: es la que marca las fechas del ciclo.
+  useEffect(() => {
+    if (ruta === 'resumen' && !detalle && elegido !== '') elegir('');
+  });
 
   // Lista de periodos; arranca en el actual (o en el más reciente si no hubiera).
   useEffect(() => {
@@ -131,6 +147,12 @@ export default function Shell() {
     };
   }, [vista, periodo, version]);
 
+  const abrir = (v: string) => {
+    elegir(v);
+    setDetalle(true);
+    window.scrollTo(0, 0);
+  };
+
   const selector = <SelectorMetodo metodos={activos} valor={vista} onChange={elegir} />;
 
   const titulo = TABS.find((t) => t.ruta === ruta)?.titulo ?? '';
@@ -150,6 +172,7 @@ export default function Shell() {
               onClick={(e) => {
                 e.preventDefault();
                 if (t.ruta === 'registrar') setEditando(null);
+                if (t.ruta === 'resumen') setDetalle(false);
                 ir(t.ruta);
               }}
             >
@@ -173,27 +196,34 @@ export default function Shell() {
       </header>
 
       <main className="contenido">
-        {ruta === 'resumen' && gasto && (
-          <div className="pagina aviso-resumen">
-            <AvisoPresupuesto datos={gasto} />
-          </div>
-        )}
-
-        {ruta === 'resumen' && (
-          <Dashboard
-            selector={selector}
-            metodo={metodo}
-            global={global}
-            efectivoMes={efectivoMes}
-            periodos={periodos}
-            periodo={periodo}
-            onPeriodo={setPeriodo}
-            resumen={resumen}
-            diario={diario}
-            banco={banco}
-            error={error}
-          />
-        )}
+        {ruta === 'resumen' &&
+          (detalle ? (
+            <DetalleMetodo
+              metodo={metodo}
+              periodos={periodos}
+              periodo={periodo}
+              onPeriodo={setPeriodo}
+              resumen={resumen}
+              diario={diario}
+              banco={banco}
+              error={error}
+              onVolver={() => setDetalle(false)}
+            />
+          ) : (
+            <Dashboard
+              periodos={periodos}
+              periodo={periodo}
+              onPeriodo={setPeriodo}
+              resumen={resumen}
+              global={global}
+              efectivoMes={efectivoMes}
+              gasto={gasto}
+              aviso={gasto && <AvisoPresupuesto datos={gasto} />}
+              version={version}
+              error={error}
+              onAbrir={abrir}
+            />
+          ))}
 
         {/* Siempre montado para conservar lo escrito al cambiar de sección. */}
         <div className="pagina" hidden={ruta !== 'registrar'}>
@@ -201,6 +231,7 @@ export default function Shell() {
             activo={ruta === 'registrar'}
             editando={editando}
             categorias={categorias}
+            efectivoMes={efectivoMes}
             onCancelar={() => {
               setEditando(null);
               ir('movimientos');
@@ -215,14 +246,9 @@ export default function Shell() {
           />
         </div>
 
-        {ruta === 'movimientos' && vista && (
+        {ruta === 'movimientos' && activos.length > 0 && (
           <Movimientos
-            key={vista}
-            metodo={vista}
-            selector={selector}
-            periodos={periodos}
-            periodo={periodo}
-            onPeriodo={setPeriodo}
+            metodos={activos}
             version={version}
             categorias={categorias}
             onCambio={refrescar}

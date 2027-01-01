@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import type { Periodo } from './api';
-import { etiquetaMes, etiquetaPeriodo } from './format';
+import { etiquetaDia, etiquetaMes, etiquetaPeriodo } from './format';
 
 interface Props {
   periodos: Periodo[];
@@ -43,6 +44,24 @@ export default function SelectorPeriodo({ periodos, valor, onChange, mensual = f
       >
         ›
       </button>
+    </div>
+  );
+}
+
+// Las fechas del ciclo bajo el título; al tocarlas aparece el selector para ver otro.
+export function PeriodoPlegable({ inicio, cierre, ...props }: Props & { inicio?: string; cierre?: string }) {
+  const [abierto, setAbierto] = useState(false);
+  const texto = props.mensual
+    ? etiquetaMes(props.valor)
+    : inicio && cierre
+      ? `${etiquetaDia(inicio)} – ${etiquetaDia(cierre)}`.replace(/-/g, ' ')
+      : etiquetaPeriodo(props.valor);
+  return (
+    <div className="periodo-plegable">
+      <button type="button" className="enlace" aria-expanded={abierto} onClick={() => setAbierto(!abierto)}>
+        {texto} <span aria-hidden="true">{abierto ? '▴' : '▾'}</span>
+      </button>
+      {abierto && <SelectorPeriodo {...props} />}
     </div>
   );
 }

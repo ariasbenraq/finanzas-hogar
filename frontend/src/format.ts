@@ -48,6 +48,11 @@ export function etiquetaDia(dia: string): string {
   }).format(fecha);
 }
 
+// Fecha de hoy en Perú, como la calcula el servidor.
+export function hoyLima(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date());
+}
+
 // "2026-09-08T18:29" -> "08 sep · 18:29"
 export function etiquetaFechaHora(fecha: string): string {
   const [fechaParte, hora] = fecha.split('T');
