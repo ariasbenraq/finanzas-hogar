@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, type CategoriaGastada, type GastoCategorias } from './api';
 import { soloMonto } from './entrada';
+import NuevaCategoria from './NuevaCategoria';
 import { dinero } from './format';
 
 const centimos = (n: number) => Math.round(n * 100) / 100;
@@ -84,7 +85,17 @@ export default function Plan({ version, onCambio }: { version: number; onCambio:
         {categorias.map((c) => (c.limite ? <div key={c.id} style={{ width: `${(c.limite / base) * 100}%` }} /> : null))}
       </div>
 
-      {categorias.length === 0 && <p className="vacio suave">Crea tu primera categoría en Categorías.</p>}
+      <NuevaCategoria
+        presupuesto={presupuesto}
+        asignado={asignado}
+        onCreada={(id) => {
+          setElegida(id);
+          setExacto('');
+          setError(null);
+          onCambio();
+        }}
+      />
+      {categorias.length === 0 && <p className="vacio suave">Aún no tienes categorías.</p>}
       <ul className="lista-plan">
         {ordenadas.map((c) => {
           const activa = c.id === actual?.id;
@@ -163,7 +174,11 @@ export default function Plan({ version, onCambio }: { version: number; onCambio:
             </button>
           </form>
           {actual.limite != null && (
-            <button type="button" className="enlace" disabled={guardando} onClick={() => void fijar(actual, null)}>
+            <button type="button" className="enlace" disabled={guardando} onClick={() => {
+                if (window.confirm(`¿Quitar el límite de ${dinero(actual.limite!, 'S')} de "${actual.nombre}"?`))
+                  void fijar(actual, null);
+              }}
+            >
               Quitar límite
             </button>
           )}
