@@ -37,6 +37,13 @@ export interface Presupuesto {
   excedido: boolean;
 }
 
+// Cuánto del presupuesto global está repartido, en soles.
+export interface Asignacion {
+  presupuesto: number | null;
+  tarjetas: number;
+  categorias: number;
+}
+
 export interface GastoPorCategoria {
   categoria: string;
   consumos: number;
@@ -291,6 +298,7 @@ export const api = {
   },
   presupuestoGlobal: (periodo: string) =>
     request<Presupuesto>(`/presupuesto-global?periodo=${encodeURIComponent(periodo)}`),
+  asignacion: () => request<Asignacion>('/presupuesto-asignacion'),
   guardarPresupuestoGlobal: (monto: number) =>
     request<{ ok: boolean }>('/presupuesto-global', { method: 'PUT', body: JSON.stringify({ monto }) }),
   banco: (metodo: string) => request<Banco>(`/banco?metodo=${metodo}`),
@@ -321,8 +329,8 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ limite, limite_usd: limiteUsd }),
     }),
-  crearCategoria: (nombre: string) =>
-    request<CategoriaGasto>('/categorias', { method: 'POST', body: JSON.stringify({ nombre }) }),
+  crearCategoria: (nombre: string, limite: number | null) =>
+    request<CategoriaGasto>('/categorias', { method: 'POST', body: JSON.stringify({ nombre, limite }) }),
   renombrarCategoria: (id: number, nombre: string) =>
     request<CategoriaGasto>(`/categorias/${id}`, { method: 'PUT', body: JSON.stringify({ nombre }) }),
   eliminarCategoria: (id: number) => request<{ ok: boolean }>(`/categorias/${id}`, { method: 'DELETE' }),

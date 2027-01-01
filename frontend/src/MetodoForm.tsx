@@ -9,6 +9,8 @@ import {
   type Notificacion,
   type PruebaFormato,
 } from './api';
+import Impacto, { excedente } from './Impacto';
+import { soloDigitos, soloEntero, soloMonto } from './entrada';
 import { dinero, etiquetaFechaHora, etiquetaPeriodo } from './format';
 
 const ETIQUETAS: { campo: CampoEtiqueta; texto: string; ejemplo: string }[] = [
@@ -33,15 +35,24 @@ const FORMATO_NUEVO: Formato = {
 const lista = (s: string) => s.split(/\s+/).filter(Boolean);
 const numero = (s: string) => (s.trim() === '' ? null : Number(s.replace(',', '.')));
 const texto = (n: number | null | undefined) => (n == null ? '' : String(n));
+// Compara sin depender del orden de las claves: la base de datos las devuelve reordenadas.
+const firmaDe = (formato: Formato) =>
+  JSON.stringify(formato, (_, v) =>
+    v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v,
+  );
 
 export default function MetodoForm({
   metodo,
   correos,
+  global,
+  otros,
   onCerrar,
   onGuardado,
 }: {
   metodo: Metodo | null;
   correos: Notificacion[];
+  global: number | null; // presupuesto global
+  otros: number; // presupuestos de las demás tarjetas activas
   onCerrar: () => void;
   onGuardado: () => void;
 }) {
@@ -71,8 +82,8 @@ export default function MetodoForm({
 
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const formatoFinal: Formato = { ...formato, monedas: { S: lista(simbolos.S), D: lista(simbolos.D) } };
-  const firma = JSON.stringify(formatoFinal);
-  const formatoCambiado = !metodo?.formato || firma !== JSON.stringify(metodo.formato);
+  const firma = firmaDe(formatoFinal);
+  const formatoCambiado = !metodo?.formato || firma !== firmaDe(metodo.formato);
 
   useEffect(() => {
     const corte = Number(f.dia_corte);
@@ -115,6 +126,10 @@ export default function MetodoForm({
   const lectura = prueba?.lectura;
   const lecturaValida = !!lectura && lectura.errores.length === 0;
   const faltaProbar = conFormato && formatoCambiado && !lecturaValida;
+  // Una tarjeta desactivada no cuenta contra el global.
+  const presupuestoNuevo = f.activo ? (numero(f.presupuesto) ?? 0) : 0;
+  const presupuestoPrevio = metodo?.activo ? (metodo.presupuesto ?? 0) : 0;
+  const excedido = excedente(global, otros, presupuestoNuevo, presupuestoPrevio) > 0;
 
   async function guardar() {
     setGuardando(true);
@@ -174,12 +189,12 @@ export default function MetodoForm({
               inputMode="numeric"
               maxLength={4}
               pattern="\d{4}"
-              onChange={(e) => set('ultimos4', e.target.value)}
+              onChange={(e) => set('ultimos4', soloDigitos(e.target.value, 4))}
             />
           </label>
           <label>
             Línea de crédito
-            <input inputMode="decimal" value={f.linea_credito} onChange={(e) => set('linea_credito', e.target.value)} />
+            <input inputMode="decimal" value={f.linea_credito} onChange={(e) => set('linea_credito', soloMonto(e.target.value))} />
           </label>
           <label>
             Moneda de la línea
@@ -190,7 +205,7 @@ export default function MetodoForm({
           </label>
           <label>
             Presupuesto mensual (S/)
-            <input inputMode="decimal" value={f.presupuesto} onChange={(e) => set('presupuesto', e.target.value)} />
+            <input inputMode="decimal" value={f.presupuesto} onChange={(e) => set('presupuesto', soloMonto(e.target.value))} />
           </label>
           <label>
             Color
@@ -206,6 +221,7 @@ export default function MetodoForm({
             </label>
           )}
         </div>
+        <Impacto global={global} otros={otros} nuevo={presupuestoNuevo} previo={presupuestoPrevio} />
       </fieldset>
 
       <fieldset>
@@ -214,17 +230,18 @@ export default function MetodoForm({
           <label>
             Día de corte *
             <input
-              type="number"
-              min={1}
-              max={31}
+              inputMode="numeric"
               required
               value={f.dia_corte}
-              onChange={(e) => set('dia_corte', e.target.value)}
+              onChange={(e) => set('dia_corte', soloEntero(e.target.value, 31))}
             />
           </label>
           <label>
             El pago vence
-            <select value={f.pago_modo} onChange={(e) => set('pago_modo', e.target.value as 'dia' | 'dias')}>
+            <select value={f.pago_modo} onChange={(e) => {
+                const modo = e.target.value as 'dia' | 'dias';
+                setF((x) => ({ ...x, pago_modo: modo, pago_valor: modo === 'dia' && Number(x.pago_valor) > 31 ? '' : x.pago_valor }));
+              }}>
               <option value="dia">Un día fijo del mes</option>
               <option value="dias">Unos días después del corte</option>
             </select>
@@ -232,12 +249,10 @@ export default function MetodoForm({
           <label>
             {f.pago_modo === 'dia' ? 'Día de pago *' : 'Días después del corte *'}
             <input
-              type="number"
-              min={1}
-              max={f.pago_modo === 'dia' ? 31 : 60}
+              inputMode="numeric"
               required
               value={f.pago_valor}
-              onChange={(e) => set('pago_valor', e.target.value)}
+              onChange={(e) => set('pago_valor', soloEntero(e.target.value, f.pago_modo === 'dia' ? 31 : 60))}
             />
           </label>
         </div>
@@ -388,7 +403,7 @@ export default function MetodoForm({
         <button type="button" className="secundario" onClick={onCerrar}>
           Cancelar
         </button>
-        <button type="submit" disabled={guardando || faltaProbar}>
+        <button type="submit" disabled={guardando || faltaProbar || excedido}>
           {guardando ? 'Guardando…' : 'Guardar'}
         </button>
       </div>

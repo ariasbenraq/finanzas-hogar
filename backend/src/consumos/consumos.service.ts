@@ -2,6 +2,7 @@ import { CATEGORIA_EFECTIVA, GASTOS } from './categoria.js';
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { Pool } from 'pg';
 import { Redis } from 'ioredis';
+import { PresupuestoService } from '../presupuesto/presupuesto.service.js';
 import { PG, REDIS } from '../infra.module.js';
 import { MetodosService, SQL_HOY, type Metodo } from '../metodos/metodos.service.js';
 
@@ -32,6 +33,7 @@ export class ConsumosService {
     @Inject(PG) private pg: Pool,
     @Inject(REDIS) private redis: Redis,
     private metodos: MetodosService,
+    private reglasPresupuesto: PresupuestoService,
   ) {}
 
   private async cache<T>(key: string, ttl: number, fn: () => Promise<T>): Promise<T> {
@@ -152,22 +154,19 @@ export class ConsumosService {
   }
 
   async guardarPresupuestoGlobal(monto: number) {
-    const { rows } = await this.pg.query(
-      `SELECT COALESCE((SELECT SUM(limite) FROM app.categorias), 0)::float8 AS limites,
-              (SELECT valor::float8 FROM app.config WHERE clave = 'presupuesto_tarjeta_soles') AS actual`,
-    );
-    // Subirlo siempre se permite; bajarlo, solo hasta la suma de los límites.
-    if (monto < rows[0].limites && monto < (rows[0].actual ?? Infinity)) {
-      throw new BadRequestException(
-        `tus límites por categoría suman S/ ${rows[0].limites.toFixed(2)}; redúcelos antes de bajar el presupuesto`,
+    await this.reglasPresupuesto.conBloqueo(async (c) => {
+      await this.reglasPresupuesto.validarGlobal(c, monto);
+      await c.query(
+        `INSERT INTO app.config (clave, valor) VALUES ('presupuesto_tarjeta_soles', $1)
+         ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor`,
+        [monto],
       );
-    }
-    await this.pg.query(
-      `INSERT INTO app.config (clave, valor) VALUES ('presupuesto_tarjeta_soles', $1)
-       ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor`,
-      [monto],
-    );
+    });
     return { ok: true };
+  }
+
+  asignacion() {
+    return this.reglasPresupuesto.asignacion();
   }
 
   async resumen(a: Ambito, periodo: string) {

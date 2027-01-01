@@ -4,6 +4,7 @@ import { IngestaController, NotificacionesController, TokenIngestaGuard } from '
 import { IngestaService } from '../ingesta/ingesta.service.js';
 import { MetodosController } from '../metodos/metodos.controller.js';
 import { MetodosService } from '../metodos/metodos.service.js';
+import { PresupuestoService } from '../presupuesto/presupuesto.service.js';
 import { ConsumosController } from './consumos.controller.js';
 import { ConsumosService } from './consumos.service.js';
 import { GestionController } from './gestion.controller.js';
@@ -18,6 +19,6 @@ import { GestionService } from './gestion.service.js';
     IngestaController,
     NotificacionesController,
   ],
-  providers: [ConsumosService, GestionService, MetodosService, IngestaService, TokenIngestaGuard],
+  providers: [ConsumosService, GestionService, MetodosService, IngestaService, PresupuestoService, TokenIngestaGuard],
 })
 export class ConsumosModule {}

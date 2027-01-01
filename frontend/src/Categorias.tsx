@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { api, type CategoriaGastada, type GastoCategorias, type Metodo, type Periodo } from './api';
+import { soloMonto } from './entrada';
 import { dinero, moneda } from './format';
 import { AVISO } from './AvisoPresupuesto';
 import SelectorPeriodo from './SelectorPeriodo';
+import Impacto, { excedente } from './Impacto';
 
 // Página de categorías: gasto con tarjeta del ciclo frente al límite de cada una.
 export default function Categorias({
@@ -18,6 +20,7 @@ export default function Categorias({
   const [periodo, setPeriodo] = useState(''); // vacío = ciclo actual
   const [datos, setDatos] = useState<GastoCategorias | null>(null);
   const [nueva, setNueva] = useState('');
+  const [nuevoLimite, setNuevoLimite] = useState('');
   const [error, setError] = useState<string | null>(null);
   const principal = metodos[0]?.id; // la lista llega con la principal primero
 
@@ -58,6 +61,8 @@ export default function Categorias({
   const efectivo = (datos?.categorias.reduce((s, c) => s + c.efectivo, 0) ?? 0) + (datos?.sin_categoria.efectivo ?? 0);
   const presupuesto = datos?.presupuesto ?? null;
   const libre = presupuesto == null ? null : Math.round((presupuesto - asignado) * 100) / 100;
+  const limiteNueva = leerLimite(nuevoLimite);
+  const bloqueada = limiteNueva === undefined || excedente(presupuesto, asignado, limiteNueva ?? 0, 0) > 0;
 
   return (
     <div className="pagina">
@@ -92,7 +97,13 @@ export default function Categorias({
             <h2>Límites por categoría</h2>
             <ul className="lista-categorias">
               {datos.categorias.map((c) => (
-                <Fila key={`${c.id}:${c.limite}:${c.limite_usd}`} categoria={c} ejecutar={ejecutar} />
+                <Fila
+                  key={`${c.id}:${c.limite}:${c.limite_usd}`}
+                  categoria={c}
+                  presupuesto={presupuesto}
+                  asignado={asignado}
+                  ejecutar={ejecutar}
+                />
               ))}
               <li>
                 <div className="categoria-cabecera">
@@ -108,15 +119,37 @@ export default function Categorias({
               className="nueva-categoria"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!nueva.trim()) return;
-                void ejecutar(() => api.crearCategoria(nueva.trim())).then((ok) => ok && setNueva(''));
+                if (!nueva.trim() || bloqueada) return;
+                void ejecutar(() => api.crearCategoria(nueva.trim(), limiteNueva ?? null)).then((ok) => {
+                  if (!ok) return;
+                  setNueva('');
+                  setNuevoLimite('');
+                });
               }}
             >
-              <input placeholder="Nueva categoría" maxLength={40} value={nueva} onChange={(e) => setNueva(e.target.value)} />
-              <button type="submit" disabled={!nueva.trim()}>
+              <input
+                aria-label="Nombre de la nueva categoría"
+                placeholder="Nueva categoría"
+                maxLength={40}
+                value={nueva}
+                onChange={(e) => setNueva(e.target.value)}
+              />
+              <input
+                aria-label="Límite de la nueva categoría en soles"
+                className="limite"
+                inputMode="decimal"
+                placeholder="Límite S/"
+                value={nuevoLimite}
+                onChange={(e) => setNuevoLimite(soloMonto(e.target.value))}
+              />
+              <button type="submit" disabled={!nueva.trim() || bloqueada}>
                 Agregar
               </button>
             </form>
+            {(nueva.trim() || nuevoLimite) && (
+              <Impacto global={presupuesto} otros={asignado} nuevo={limiteNueva ?? 0} previo={0} />
+            )}
+            {limiteNueva === undefined && <p className="error">El límite debe ser mayor a 0, o vacío.</p>}
           </section>
         </>
       )}
@@ -156,9 +189,13 @@ function leerLimite(texto: string): number | null | undefined {
 
 function Fila({
   categoria: c,
+  presupuesto,
+  asignado,
   ejecutar,
 }: {
   categoria: CategoriaGastada;
+  presupuesto: number | null;
+  asignado: number;
   ejecutar: (fn: () => Promise<unknown>) => Promise<boolean>;
 }) {
   const [editando, setEditando] = useState(false);
@@ -166,6 +203,9 @@ function Fila({
   const [soles, setSoles] = useState(c.limite == null ? '' : String(c.limite));
   const [dolares, setDolares] = useState(c.limite_usd == null ? '' : String(c.limite_usd));
   const [invalido, setInvalido] = useState(false);
+  const previo = c.limite ?? 0;
+  const otros = Math.round((asignado - previo) * 100) / 100;
+  const escrito = leerLimite(soles) ?? 0;
 
   async function guardar() {
     const limite = leerLimite(soles);
@@ -203,15 +243,18 @@ function Fila({
           <div className="fila-form">
             <label>
               Límite ({moneda('S').simbolo})
-              <input inputMode="decimal" placeholder="Sin límite" value={soles} onChange={(e) => setSoles(e.target.value)} />
+              <input inputMode="decimal" placeholder="Sin límite" value={soles} onChange={(e) => setSoles(soloMonto(e.target.value))} />
             </label>
             <label>
               Límite ({moneda('D').simbolo})
-              <input inputMode="decimal" placeholder="Sin límite" value={dolares} onChange={(e) => setDolares(e.target.value)} />
+              <input inputMode="decimal" placeholder="Sin límite" value={dolares} onChange={(e) => setDolares(soloMonto(e.target.value))} />
             </label>
           </div>
+          <Impacto global={presupuesto} otros={otros} nuevo={escrito} previo={previo} />
           {invalido && <p className="error">Revisa el nombre y los montos (mayores a 0, o vacío).</p>}
-          <button type="submit">Guardar</button>
+          <button type="submit" disabled={excedente(presupuesto, otros, escrito, previo) > 0}>
+            Guardar
+          </button>
           <button
             type="button"
             className="peligro"

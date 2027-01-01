@@ -59,6 +59,11 @@ export class ConsumosController {
     return this.svc.presupuestoGlobal(p);
   }
 
+  @Get('presupuesto-asignacion')
+  asignacion() {
+    return this.svc.asignacion();
+  }
+
   @Put('presupuesto-global')
   guardarPresupuestoGlobal(@Body() body: Record<string, unknown>) {
     const monto = Number(body?.monto);

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, type CategoriaGasto, type Movimiento } from './api';
+import { soloMonto } from './entrada';
 import { dinero } from './format';
 
 // Lo que aún no se ha separado, calculado en céntimos.
@@ -105,7 +106,7 @@ export default function DividirCompra({ movimiento: m, categorias, onCambio }: P
             placeholder="Monto"
             aria-label="Monto de la parte"
             value={monto}
-            onChange={(e) => setMonto(e.target.value)}
+            onChange={(e) => setMonto(soloMonto(e.target.value))}
           />
           <input
             type="text"

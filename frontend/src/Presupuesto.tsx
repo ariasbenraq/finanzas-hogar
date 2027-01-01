@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { api, type Presupuesto as PresupuestoDatos } from './api';
+import { api, type Asignacion, type Presupuesto as PresupuestoDatos } from './api';
+import { soloMonto } from './entrada';
 import { dinero } from './format';
 
 // Barra de presupuesto (soles). Marca el avance real y la proyección del ciclo.
@@ -33,7 +34,15 @@ export default function Presupuesto({ titulo, datos }: { titulo: string; datos: 
   );
 }
 
-export function PresupuestoGlobalForm({ actual, onCambio }: { actual: number | null; onCambio: () => void }) {
+export function PresupuestoGlobalForm({
+  actual,
+  asignacion,
+  onCambio,
+}: {
+  actual: number | null;
+  asignacion: Asignacion | null;
+  onCambio: () => void;
+}) {
   const [valor, setValor] = useState(actual == null ? '' : String(actual));
   const [estado, setEstado] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
 
@@ -61,7 +70,7 @@ export function PresupuestoGlobalForm({ actual, onCambio }: { actual: number | n
       >
         <label>
           Monto mensual (S/)
-          <input inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} />
+          <input inputMode="decimal" value={valor} onChange={(e) => setValor(soloMonto(e.target.value))} />
         </label>
         {estado && (
           <p className={estado.tipo === 'ok' ? 'suave' : 'error'} role="status">
@@ -70,6 +79,24 @@ export function PresupuestoGlobalForm({ actual, onCambio }: { actual: number | n
         )}
         <button type="submit">Guardar presupuesto</button>
       </form>
+      {asignacion && actual != null && (
+        <dl className="detalle impacto">
+          {(
+            [
+              ['Asignado a tarjetas', asignacion.tarjetas],
+              ['Asignado a categorías', asignacion.categorias],
+            ] as const
+          ).map(([nombre, monto]) => (
+            <div key={nombre}>
+              <dt>{nombre}</dt>
+              <dd className={monto > actual ? 'error' : undefined}>
+                {dinero(monto, 'S')}
+                {monto > actual && ' · excede el global'}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </section>
   );
 }

@@ -1,6 +1,7 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { Pool, type PoolClient } from 'pg';
 import { PG } from '../infra.module.js';
+import { PresupuestoService } from '../presupuesto/presupuesto.service.js';
 import type { Formato } from '../ingesta/parser.js';
 import { cicloDe, fechaPago, periodoDe, sumarDias, sumarMeses, type ReglaCiclo } from './ciclos.js';
 
@@ -36,7 +37,10 @@ const CAMPOS = [
 
 @Injectable()
 export class MetodosService {
-  constructor(@Inject(PG) private pg: Pool) {}
+  constructor(
+    @Inject(PG) private pg: Pool,
+    private presupuesto: PresupuestoService,
+  ) {}
 
   async listar(): Promise<Metodo[]> {
     const { rows } = await this.pg.query(
@@ -141,11 +145,15 @@ export class MetodosService {
   async crear(d: MetodoDatos): Promise<Metodo> {
     if (!d.formato) throw new BadRequestException('define el formato del correo');
     await this.nombreLibre(d.nombre, null);
-    const { rows } = await this.pg.query(
-      `INSERT INTO app.metodos_pago (${CAMPOS.join(', ')}, lectura)
-       VALUES (${CAMPOS.map((_, i) => `$${i + 1}`).join(', ')}, 'correo') RETURNING id`,
-      this.valores(d),
-    );
+    const rows = await this.presupuesto.conBloqueo(async (c) => {
+      await this.presupuesto.validarTarjeta(c, null, d.presupuesto, d.activo);
+      const res = await c.query(
+        `INSERT INTO app.metodos_pago (${CAMPOS.join(', ')}, lectura)
+         VALUES (${CAMPOS.map((_, i) => `$${i + 1}`).join(', ')}, 'correo') RETURNING id`,
+        this.valores(d),
+      );
+      return res.rows;
+    });
     const m = await this.obtener(rows[0].id);
     await this.asegurarCiclos(m);
     return m;
@@ -158,10 +166,13 @@ export class MetodosService {
       throw new BadRequestException('la tarjeta principal no se puede desactivar');
     }
     await this.nombreLibre(d.nombre, id);
-    await this.pg.query(
-      `UPDATE app.metodos_pago SET ${CAMPOS.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1`,
-      [id, ...this.valores(d)],
-    );
+    await this.presupuesto.conBloqueo(async (c) => {
+      await this.presupuesto.validarTarjeta(c, id, d.presupuesto, d.activo);
+      await c.query(
+        `UPDATE app.metodos_pago SET ${CAMPOS.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1`,
+        [id, ...this.valores(d)],
+      );
+    });
     const m = await this.obtener(id);
     if (antes.dia_corte !== m.dia_corte || antes.pago_modo !== m.pago_modo || antes.pago_valor !== m.pago_valor) {
       await this.recalcularAbiertos(m);

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, type Resumen } from './api';
+import { soloEntero } from './entrada';
 import { etiquetaPeriodo } from './format';
 
 // Resumen del ciclo de facturación: avance de días y cuánto falta para pagar.
@@ -114,7 +115,7 @@ export function CicloEditor({
       >
         <label>
           Día de corte para todo {anio}
-          <input type="number" inputMode="numeric" min={1} max={31} value={dia} onChange={(e) => setDia(e.target.value)} />
+          <input inputMode="numeric" value={dia} onChange={(e) => setDia(soloEntero(e.target.value, 31))} />
         </label>
         <button type="submit" className="secundario" disabled={ocupado}>
           Aplicar a todo el año
