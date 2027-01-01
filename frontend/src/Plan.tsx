@@ -1,196 +1,179 @@
 import { useEffect, useState } from 'react';
-import { api, type CategoriaGastada, type GastoCategorias, type Metodo, type Periodo } from './api';
-import AvisoPresupuesto from './AvisoPresupuesto';
-import { Avance } from './Categorias';
+import { api, type CategoriaGastada, type GastoCategorias } from './api';
+import { soloMonto } from './entrada';
 import { dinero } from './format';
-import SelectorPeriodo from './SelectorPeriodo';
 
-const CASI_NADA = 10; // porcentaje del límite
+const centimos = (n: number) => Math.round(n * 100) / 100;
+const PASOS = [10, 50, 100];
 
-// Resumen del presupuesto del ciclo: cuánto queda y en qué se va. Solo lectura.
-export default function Plan({ metodos, version }: { metodos: Metodo[]; version: number }) {
-  const [periodos, setPeriodos] = useState<Periodo[] | null>(null);
-  const [periodo, setPeriodo] = useState(''); // vacío = ciclo actual
+// Reparto del presupuesto de tarjetas: cuánto queda por asignar y el límite de cada categoría.
+// Cada cambio se guarda al momento.
+export default function Plan({ version, onCambio }: { version: number; onCambio: () => void }) {
   const [datos, setDatos] = useState<GastoCategorias | null>(null);
+  const [elegida, setElegida] = useState<number | null>(null);
+  const [exacto, setExacto] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const principal = metodos[0]?.id;
-
-  useEffect(() => {
-    if (principal == null) return;
-    api.periodos(String(principal)).then(setPeriodos).catch((e: Error) => setError(e.message));
-  }, [principal, version]);
+  const [guardando, setGuardando] = useState(false);
 
   useEffect(() => {
     let vigente = true;
     api
-      .gastoCategorias(periodo)
-      .then((d) => {
-        if (!vigente) return;
-        setDatos(d);
-        setError(null);
-      })
+      .gastoCategorias('')
+      .then((d) => vigente && setDatos(d))
       .catch((e: Error) => vigente && setError(e.message));
     return () => {
       vigente = false;
     };
-  }, [periodo, version]);
+  }, [version]);
+
+  if (!datos) {
+    return <div className="pagina">{error ? <p className="error" role="alert">{error}</p> : <p className="suave">Cargando…</p>}</div>;
+  }
+
+  const { categorias, presupuesto } = datos;
+  const asignado = centimos(categorias.reduce((s, c) => s + (c.limite ?? 0), 0));
+  const libre = presupuesto == null ? null : centimos(presupuesto - asignado);
+  // Por gasto: el orden no cambia mientras se reparten los límites.
+  const ordenadas = [...categorias].sort((a, b) => b.gastado - a.gastado);
+  const actual = categorias.find((c) => c.id === elegida) ?? ordenadas[0];
+  const base = Math.max(presupuesto ?? 0, asignado) || 1;
+
+  async function fijar(c: CategoriaGastada, limite: number | null) {
+    setError(null);
+    setGuardando(true);
+    try {
+      await api.guardarLimite(c.id, limite, c.limite_usd);
+      // Se refleja ya, para que el siguiente toque sume sobre el valor nuevo.
+      setDatos((d) => d && { ...d, categorias: d.categorias.map((x) => (x.id === c.id ? { ...x, limite } : x)) });
+      setExacto('');
+      onCambio();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  function fijarExacto() {
+    if (!actual) return;
+    const n = Number(exacto.replace(',', '.'));
+    if (!exacto.trim() || !Number.isFinite(n) || n <= 0) return setError('Escribe un monto mayor a 0');
+    // La misma regla del servidor: bajar siempre se puede; subir, solo hasta lo que queda.
+    const previo = actual.limite ?? 0;
+    if (libre != null && n > previo && centimos(n - previo) > libre) {
+      return setError(`Solo puedes poner hasta ${dinero(centimos(previo + Math.max(0, libre)), 'S')}`);
+    }
+    void fijar(actual, n);
+  }
 
   return (
     <div className="pagina">
-      {periodos && datos && <SelectorPeriodo periodos={periodos} valor={datos.periodo} onChange={setPeriodo} />}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      {!datos && !error && <p className="suave">Cargando…</p>}
-      {datos && <Contenido datos={datos} />}
-    </div>
-  );
-}
+      <p className="suave subtitulo">Reparte tu presupuesto de tarjetas</p>
 
-function Contenido({ datos }: { datos: GastoCategorias }) {
-  const { categorias, sin_categoria: sin, presupuesto, ciclo, actual } = datos;
-  const gastado = categorias.reduce((s, c) => s + c.gastado, sin.gastado);
-  const queda = presupuesto == null ? null : presupuesto - gastado;
-  const porDia = queda != null && ciclo.dias_restantes > 0 ? Math.max(0, queda) / ciclo.dias_restantes : null;
-
-  const conGasto = categorias.filter((c) => c.gastado > 0 || c.gastado_usd > 0).sort((a, b) => b.gastado - a.gastado);
-  const sinGasto = categorias.filter((c) => c.gastado <= 0 && c.gastado_usd <= 0);
-  const mas = conGasto.filter((c) => c.gastado > 0).slice(0, 3);
-  const casiNada = categorias.filter((c) => c.limite != null && c.gastado_usd === 0 && c.gastado < (c.limite * CASI_NADA) / 100);
-
-  return (
-    <>
-      <AvisoPresupuesto datos={datos} />
-
-      <section className="tarjeta">
-        {queda == null ? (
-          <p className="suave">Define tu presupuesto mensual en Ajustes para ver cuánto te queda.</p>
-        ) : (
-          <>
-            <h2>{queda >= 0 ? (actual ? 'Te queda' : 'Te sobró') : 'Te pasaste por'}</h2>
-            <p className={`presupuesto-cifras ${queda < 0 ? 'error' : ''}`}>
-              <strong>{dinero(Math.abs(queda), 'S')}</strong>
-              <span className="suave"> en tarjetas</span>
-            </p>
-            <Avance gastado={gastado} limite={presupuesto} clave="S" />
-            {actual && porDia != null && (
-              <p className="por-dia">
-                Puedes gastar <strong>{dinero(porDia, 'S')}</strong> por día
-                <span className="suave">
-                  {' '}
-                  · {ciclo.dias_restantes} {ciclo.dias_restantes === 1 ? 'día' : 'días'} contando hoy
-                </span>
-              </p>
-            )}
-          </>
-        )}
-      </section>
-
-      <Reparto datos={datos} />
-
-      <div className="destacados">
-        <section className="tarjeta">
-          <h2>Donde más gastas</h2>
-          {mas.length === 0 ? (
-            <p className="suave">Aún no hay gastos.</p>
-          ) : (
-            <ol className="ranking">
-              {mas.map((c) => (
-                <li key={c.id}>
-                  <span>{c.nombre}</span>
-                  <strong>{dinero(c.gastado, 'S')}</strong>
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
-        <section className="tarjeta">
-          <h2>Casi sin gasto</h2>
-          {casiNada.length === 0 ? (
-            <p className="suave">Ninguna por debajo del {CASI_NADA}% de su límite.</p>
-          ) : (
-            <p>{casiNada.map((c) => c.nombre).join(', ')}</p>
-          )}
-        </section>
-      </div>
-
-      <section className="tarjeta">
-        <h2>Gasto por categoría</h2>
-        <ul className="lista-categorias">
-          {conGasto.map((c) => (
-            <Fila key={c.id} categoria={c} comparar={datos.hay_anterior} />
-          ))}
-          {(sin.gastado > 0 || sin.gastado_usd > 0) && (
-            <li>
-              <div className="categoria-cabecera">
-                <a href="#/movimientos">Sin categoría: clasificar</a>
-                <strong>
-                  {dinero(sin.gastado, 'S')}
-                  {sin.gastado_usd > 0 && ` · ${dinero(sin.gastado_usd, 'D')}`}
-                </strong>
-              </div>
-            </li>
-          )}
-        </ul>
-        {sinGasto.length > 0 && (
-          <details>
-            <summary className="suave">Sin gasto en este ciclo ({sinGasto.length})</summary>
-            <p className="suave">{sinGasto.map((c) => c.nombre).join(', ')}</p>
-          </details>
-        )}
-      </section>
-    </>
-  );
-}
-
-// Cuánto suman los límites por categoría y cuánto del presupuesto queda sin repartir.
-function Reparto({ datos }: { datos: GastoCategorias }) {
-  const { categorias, presupuesto } = datos;
-  const asignado = categorias.reduce((s, c) => s + Math.round((c.limite ?? 0) * 100), 0) / 100;
-  const libre = presupuesto == null ? null : Math.round((presupuesto - asignado) * 100) / 100;
-  const sinLimite = categorias.filter((c) => c.limite == null).length;
-
-  return (
-    <section className="tarjeta">
-      <h2>Límites por categoría</h2>
-      <p className="presupuesto-cifras">
-        <strong>{dinero(asignado, 'S')}</strong>
-        <span className="suave">
-          {' '}
-          asignado{presupuesto != null && ` de ${dinero(presupuesto, 'S')}`}
-        </span>
-      </p>
-      {libre != null && (
-        <p className={libre < 0 ? 'error' : 'suave'}>
-          {libre < 0 ? `Los límites superan el presupuesto en ${dinero(-libre, 'S')}` : `Por asignar: ${dinero(libre, 'S')}`}
-        </p>
-      )}
-      {sinLimite > 0 && (
+      <section className="principal">
         <p className="suave">
-          {sinLimite} {sinLimite === 1 ? 'categoría sin límite' : 'categorías sin límite'}
+          {libre == null ? 'Asignado a categorías' : libre < 0 ? '⚠ Asignaste de más' : 'Queda por asignar'}
         </p>
-      )}
-    </section>
-  );
-}
+        <p className={`cifra ${libre != null && libre < 0 ? 'error' : ''}`}>{dinero(Math.abs(libre ?? asignado), 'S')}</p>
+        <p className="suave">
+          {presupuesto == null ? 'Define el presupuesto global en Ajustes' : `de ${dinero(presupuesto, 'S')} de presupuesto`}
+        </p>
+      </section>
 
-function Fila({ categoria: c, comparar }: { categoria: CategoriaGastada; comparar: boolean }) {
-  const cambio = c.gastado - c.anterior;
-  return (
-    <li>
-      <div className="categoria-cabecera">
-        <span>{c.nombre}</span>
-        <strong>{dinero(c.gastado, 'S')}</strong>
+      <div className="barra-apilada asignacion" aria-hidden="true">
+        {categorias.map((c) => (c.limite ? <div key={c.id} style={{ width: `${(c.limite / base) * 100}%` }} /> : null))}
       </div>
-      {c.limite != null && <Avance gastado={c.gastado} limite={c.limite} clave="S" />}
-      {(c.gastado_usd > 0 || c.limite_usd != null) && <Avance gastado={c.gastado_usd} limite={c.limite_usd} clave="D" />}
-      {comparar && Math.abs(cambio) >= 1 && (
-        <span className="suave cambio">
-          {cambio > 0 ? '▲' : '▼'} {dinero(Math.abs(cambio), 'S')} {cambio > 0 ? 'más' : 'menos'} que el ciclo anterior
-        </span>
+
+      {categorias.length === 0 && <p className="vacio suave">Crea tu primera categoría en Categorías.</p>}
+      <ul className="lista-plan">
+        {ordenadas.map((c) => {
+          const activa = c.id === actual?.id;
+          const excedida = c.limite != null && c.gastado > c.limite;
+          return (
+            <li key={c.id}>
+              <button
+                type="button"
+                className={activa ? 'activa' : ''}
+                aria-pressed={activa}
+                onClick={() => {
+                  setElegida(c.id);
+                  setExacto('');
+                  setError(null);
+                }}
+              >
+                <span>
+                  <strong>
+                    {activa && '▸ '}
+                    {c.nombre}
+                  </strong>
+                  {excedida && <span className="pildora rojo">⚠ Excedido</span>}
+                </span>
+                <span>
+                  {dinero(c.gastado, 'S')} de <strong>{c.limite == null ? 'sin límite' : dinero(c.limite, 'S')}</strong>
+                </span>
+                <span className={`barra-avance ${excedida ? 'excedida' : ''}`} aria-hidden="true">
+                  <span className="barra-relleno" style={{ width: `${c.limite ? Math.min(100, (c.gastado / c.limite) * 100) : 0}%` }} />
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+
+      {actual && (
+        <section className="tarjeta panel-limite" aria-label={`Límite de ${actual.nombre}`}>
+          <p className="fila-cabecera">
+            <span>
+              Límite de <strong>{actual.nombre}</strong>
+            </span>
+            <strong>{actual.limite == null ? 'sin límite' : dinero(actual.limite, 'S')}</strong>
+          </p>
+          <div className="pasos">
+            {PASOS.map((n) => (
+              <button
+                key={n}
+                type="button"
+                className="secundario"
+                disabled={guardando || (libre != null && libre < n)}
+                onClick={() => void fijar(actual, centimos((actual.limite ?? 0) + n))}
+              >
+                +{n}
+              </button>
+            ))}
+          </div>
+          <form
+            className="exacto"
+            onSubmit={(e) => {
+              e.preventDefault();
+              fijarExacto();
+            }}
+          >
+            <input
+              inputMode="decimal"
+              aria-label="Monto exacto"
+              placeholder="Monto exacto S/"
+              value={exacto}
+              onChange={(e) => {
+                setExacto(soloMonto(e.target.value));
+                setError(null);
+              }}
+            />
+            <button type="submit" disabled={guardando}>
+              Fijar
+            </button>
+          </form>
+          {actual.limite != null && (
+            <button type="button" className="enlace" disabled={guardando} onClick={() => void fijar(actual, null)}>
+              Quitar límite
+            </button>
+          )}
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+        </section>
       )}
-    </li>
+    </div>
   );
 }

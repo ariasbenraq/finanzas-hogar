@@ -30,6 +30,7 @@ export default function Dashboard(props: Props) {
   const monto = global?.monto || null;
   const queda = global && monto ? centimos(monto - global.gastado) : null;
   const restantes = ciclo && !ciclo.cerrado ? ciclo.dias_ciclo - ciclo.dias_transcurridos + 1 : null;
+  const porDia = queda != null && restantes ? Math.max(0, queda) / restantes : null;
   const base = Math.max(monto ?? 0, global?.gastado ?? 0) || 1;
   const top =
     gasto && gasto.periodo === periodo
@@ -58,6 +59,7 @@ export default function Dashboard(props: Props) {
             <p className="suave">
               {monto ? `de ${dinero(monto, 'S')}` : 'Define el presupuesto global en Ajustes'}
               {restantes != null && ` · ${restantes} ${restantes === 1 ? 'día' : 'días'}`}
+              {porDia != null && porDia > 0 && ` · ${dinero(porDia, 'S')} por día`}
               {usd > 0 && ` · además ${dinero(usd, 'D')}`}
             </p>
           </section>

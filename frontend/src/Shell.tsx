@@ -12,7 +12,6 @@ import {
   type Presupuesto,
   type Resumen,
 } from './api';
-import SelectorMetodo from './SelectorMetodo';
 import { useRuta, type Ruta } from './ruta';
 import Dashboard from './Dashboard';
 import DetalleMetodo from './DetalleMetodo';
@@ -153,8 +152,6 @@ export default function Shell() {
     window.scrollTo(0, 0);
   };
 
-  const selector = <SelectorMetodo metodos={activos} valor={vista} onChange={elegir} />;
-
   const titulo = TABS.find((t) => t.ruta === ruta)?.titulo ?? '';
 
   return (
@@ -259,20 +256,16 @@ export default function Shell() {
           />
         )}
 
-        {ruta === 'plan' && <Plan metodos={activos} version={version} />}
+        {ruta === 'plan' && <Plan version={version} onCambio={refrescar} />}
 
         {ruta === 'categorias' && <Categorias metodos={activos} version={version} onCambio={refrescar} />}
 
         {ruta === 'ajustes' && (
           <Ajustes
             metodos={metodos ?? []}
-            selector={selector}
-            metodo={metodo}
             global={global}
             categorias={categorias}
-            resumen={resumen}
-            banco={banco}
-            onBanco={setBanco}
+            version={version}
             onCambio={refrescar}
           />
         )}
