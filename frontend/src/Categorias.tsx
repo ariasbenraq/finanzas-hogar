@@ -3,8 +3,11 @@ import { api, type CategoriaGastada, type GastoCategorias, type Metodo, type Per
 import { soloMonto } from './entrada';
 import { dinero, moneda } from './format';
 import { AVISO } from './AvisoPresupuesto';
-import SelectorPeriodo from './SelectorPeriodo';
+import { PeriodoPlegable } from './SelectorPeriodo';
 import Impacto, { excedente } from './Impacto';
+
+// Porcentaje del límite que lleva gastado; las que no tienen límite van al final.
+const uso = (c: CategoriaGastada) => (c.limite ? c.gastado / c.limite : -1);
 
 // Página de categorías: gasto con tarjeta del ciclo frente al límite de cada una.
 export default function Categorias({
@@ -22,6 +25,7 @@ export default function Categorias({
   const [nueva, setNueva] = useState('');
   const [nuevoLimite, setNuevoLimite] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [creando, setCreando] = useState(false);
   const principal = metodos[0]?.id; // la lista llega con la principal primero
 
   useEffect(() => {
@@ -57,15 +61,26 @@ export default function Categorias({
   }
 
   const asignado = datos?.categorias.reduce((s, c) => s + (c.limite ?? 0), 0) ?? 0;
-  const gastado = (datos?.categorias.reduce((s, c) => s + c.gastado, 0) ?? 0) + (datos?.sin_categoria.gastado ?? 0);
+  const gastado = datos?.categorias.reduce((s, c) => s + c.gastado, 0) ?? 0;
+  const ordenadas = [...(datos?.categorias ?? [])].sort((a, b) => uso(b) - uso(a) || b.gastado - a.gastado);
   const presupuesto = datos?.presupuesto ?? null;
   const libre = presupuesto == null ? null : Math.round((presupuesto - asignado) * 100) / 100;
   const limiteNueva = leerLimite(nuevoLimite);
   const bloqueada = limiteNueva === undefined || excedente(presupuesto, asignado, limiteNueva ?? 0, 0) > 0;
 
+  const sin = datos?.sin_categoria;
+
   return (
     <div className="pagina">
-      {periodos && datos && <SelectorPeriodo periodos={periodos} valor={datos.periodo} onChange={setPeriodo} />}
+      {periodos && datos && (
+        <PeriodoPlegable
+          periodos={periodos}
+          valor={datos.periodo}
+          onChange={setPeriodo}
+          inicio={datos.ciclo.inicio}
+          cierre={datos.ciclo.cierre}
+        />
+      )}
       {error && (
         <p className="error error-fijo" role="alert">
           {error}
@@ -75,105 +90,85 @@ export default function Categorias({
 
       {datos && (
         <>
-          <section className="tarjeta">
-            <h2>Resumen del ciclo</h2>
-            <p className="presupuesto-cifras">
-              <strong>{dinero(gastado, 'S')}</strong>
-              <span className="suave"> gastado con tarjeta{presupuesto != null && ` de ${dinero(presupuesto, 'S')}`}</span>
+          <section className="principal">
+            <p className="suave">Gastado en categorías</p>
+            <p className="cifra">{dinero(gastado, 'S')}</p>
+            <p className={libre != null && libre < 0 ? 'error' : 'suave'}>
+              de {dinero(asignado, 'S')} en límites
+              {libre != null && libre < 0 && ` · ⚠ superan tu presupuesto en ${dinero(-libre, 'S')}`}
             </p>
-            <p className="suave">Límites asignados: {dinero(asignado, 'S')}</p>
-            {libre != null && (
-              <p className={libre < 0 ? 'error' : 'suave'}>
-                {libre < 0
-                  ? `Los límites superan tu presupuesto en ${dinero(-libre, 'S')}`
-                  : `Por asignar: ${dinero(libre, 'S')}`}
-              </p>
-            )}
           </section>
 
-          <section className="tarjeta">
-            <h2>Límites por categoría</h2>
-            <ul className="lista-categorias">
-              {datos.categorias.map((c) => (
-                <Fila
-                  key={`${c.id}:${c.limite}:${c.limite_usd}`}
-                  categoria={c}
-                  presupuesto={presupuesto}
-                  asignado={asignado}
-                  ejecutar={ejecutar}
-                />
-              ))}
+          <ul className="lista-limites">
+            {ordenadas.map((c) => (
+              <Fila
+                key={`${c.id}:${c.limite}:${c.limite_usd}`}
+                categoria={c}
+                presupuesto={presupuesto}
+                asignado={asignado}
+                comparar={datos.hay_anterior}
+                ejecutar={ejecutar}
+              />
+            ))}
+            {sin && (sin.gastado > 0 || sin.gastado_usd > 0) && (
               <li>
-                <div className="categoria-cabecera">
-                  <span className="suave">Sin categoría</span>
-                  <span className="suave">
-                    {dinero(datos.sin_categoria.gastado, 'S')}
-                    {datos.sin_categoria.gastado_usd > 0 && ` · ${dinero(datos.sin_categoria.gastado_usd, 'D')}`}
+                <a className="limite-fila" href="#/movimientos">
+                  <span>
+                    <strong>Sin categoría</strong> <span className="suave">clasificar ›</span>
                   </span>
-                </div>
+                  <strong>
+                    {dinero(sin.gastado, 'S')}
+                    {sin.gastado_usd > 0 && ` · ${dinero(sin.gastado_usd, 'D')}`}
+                  </strong>
+                </a>
               </li>
-            </ul>
-            <form
-              className="nueva-categoria"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!nueva.trim() || bloqueada) return;
-                void ejecutar(() => api.crearCategoria(nueva.trim(), limiteNueva ?? null)).then((ok) => {
-                  if (!ok) return;
-                  setNueva('');
-                  setNuevoLimite('');
-                });
-              }}
-            >
-              <input
-                aria-label="Nombre de la nueva categoría"
-                placeholder="Nueva categoría"
-                maxLength={40}
-                value={nueva}
-                onChange={(e) => setNueva(e.target.value)}
-              />
-              <input
-                aria-label="Límite de la nueva categoría en soles"
-                className="limite"
-                inputMode="decimal"
-                placeholder="Límite S/"
-                value={nuevoLimite}
-                onChange={(e) => setNuevoLimite(soloMonto(e.target.value))}
-              />
-              <button type="submit" disabled={!nueva.trim() || bloqueada}>
-                Agregar
-              </button>
-            </form>
-            {(nueva.trim() || nuevoLimite) && (
-              <Impacto global={presupuesto} otros={asignado} nuevo={limiteNueva ?? 0} previo={0} />
             )}
-            {limiteNueva === undefined && <p className="error">El límite debe ser mayor a 0, o vacío.</p>}
-          </section>
+          </ul>
+
+          {libre != null && libre >= 0 && <p className="suave por-asignar">Puedes darle hasta {dinero(libre, 'S')}</p>}
+          {!creando ? (
+            <button type="button" className="secundario" onClick={() => setCreando(true)}>
+              + Nueva categoría
+            </button>
+          ) : (
+            <section className="tarjeta">
+              <h2>Nueva categoría</h2>
+              <form
+                className="form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!nueva.trim() || bloqueada) return;
+                  void ejecutar(() => api.crearCategoria(nueva.trim(), limiteNueva ?? null)).then((ok) => {
+                    if (!ok) return;
+                    setNueva('');
+                    setNuevoLimite('');
+                    setCreando(false);
+                  });
+                }}
+              >
+                <label>
+                  Nombre
+                  <input maxLength={40} autoFocus value={nueva} onChange={(e) => setNueva(e.target.value)} />
+                </label>
+                <label>
+                  Límite en soles (opcional)
+                  <input inputMode="decimal" value={nuevoLimite} onChange={(e) => setNuevoLimite(soloMonto(e.target.value))} />
+                </label>
+                <Impacto global={presupuesto} otros={asignado} nuevo={limiteNueva ?? 0} previo={0} />
+                {limiteNueva === undefined && <p className="error">El límite debe ser mayor a 0, o vacío.</p>}
+                <div className="acciones-form">
+                  <button type="button" className="secundario" onClick={() => setCreando(false)}>
+                    Cancelar
+                  </button>
+                  <button type="submit" disabled={!nueva.trim() || bloqueada}>
+                    Agregar
+                  </button>
+                </div>
+              </form>
+            </section>
+          )}
         </>
       )}
-    </div>
-  );
-}
-
-export function Avance({ gastado, limite, clave }: { gastado: number; limite: number | null; clave: 'S' | 'D' }) {
-  if (limite == null) {
-    return gastado > 0 ? <span className="suave">{dinero(gastado, clave)} · sin límite</span> : null;
-  }
-  const pct = (gastado / limite) * 100;
-  const nivel = pct > 100 ? 'excedido' : pct >= AVISO ? 'aviso' : '';
-  return (
-    <div className={`avance ${nivel}`}>
-      <div className="barra-avance">
-        <div className="barra-relleno" style={{ width: `${Math.min(100, pct)}%` }} />
-      </div>
-      <div className="presupuesto-pie">
-        <span className="suave">
-          {dinero(gastado, clave)} de {dinero(limite, clave)}
-        </span>
-        <span className={nivel === 'excedido' ? 'error' : 'suave'}>
-          {nivel === 'excedido' ? `Excedido por ${dinero(gastado - limite, clave)}` : `${Math.round(pct)}%`}
-        </span>
-      </div>
     </div>
   );
 }
@@ -189,11 +184,13 @@ function Fila({
   categoria: c,
   presupuesto,
   asignado,
+  comparar,
   ejecutar,
 }: {
   categoria: CategoriaGastada;
   presupuesto: number | null;
   asignado: number;
+  comparar: boolean;
   ejecutar: (fn: () => Promise<unknown>) => Promise<boolean>;
 }) {
   const [editando, setEditando] = useState(false);
@@ -217,23 +214,50 @@ function Fila({
     if (ok) setEditando(false);
   }
 
+  const pct = c.limite ? (c.gastado / c.limite) * 100 : null;
+  const excedida = pct != null && pct > 100;
+  const cambio = c.gastado - c.anterior;
+
   return (
-    <li>
-      <div className="categoria-cabecera">
-        <span>{c.nombre}</span>
-        <button className="secundario" aria-expanded={editando} onClick={() => setEditando(!editando)}>
-          {editando ? 'Cerrar' : 'Editar'}
-        </button>
-      </div>
-      <Avance gastado={c.gastado} limite={c.limite} clave="S" />
-      <Avance gastado={c.gastado_usd} limite={c.limite_usd} clave="D" />
+    <li className={excedida ? 'excedida' : ''}>
+      <button type="button" className="limite-fila" aria-expanded={editando} onClick={() => setEditando(!editando)}>
+        <span>
+          <strong>{c.nombre}</strong>
+          {pct != null && (
+            <span className={excedida ? 'pildora rojo' : 'pildora gris'}>
+              {excedida ? '⚠ Excedido' : `${pct >= AVISO ? '⚠ ' : ''}${Math.round(pct)}%`}
+            </span>
+          )}
+        </span>
+        <span>
+          <strong>{dinero(c.gastado, 'S')}</strong>
+          <span className="suave"> / {c.limite == null ? 'sin límite' : dinero(c.limite, 'S')}</span>
+        </span>
+        {c.limite != null && (
+          <span className="barra-avance" aria-hidden="true">
+            <span className="barra-relleno" style={{ width: `${Math.min(100, pct!)}%` }} />
+          </span>
+        )}
+        {(c.gastado_usd > 0 || c.limite_usd != null) && (
+          <span className="suave">
+            {dinero(c.gastado_usd, 'D')}
+            {c.limite_usd != null && ` de ${dinero(c.limite_usd, 'D')}`}
+          </span>
+        )}
+      </button>
       {editando && (
         <form
+          className="form editar-limite"
           onSubmit={(e) => {
             e.preventDefault();
             void guardar();
           }}
         >
+          {comparar && Math.abs(cambio) >= 1 && (
+            <p className="suave">
+              {cambio > 0 ? '▲' : '▼'} {dinero(Math.abs(cambio), 'S')} {cambio > 0 ? 'más' : 'menos'} que el ciclo anterior
+            </p>
+          )}
           <label>
             Nombre
             <input maxLength={40} value={nombre} onChange={(e) => setNombre(e.target.value)} />

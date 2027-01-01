@@ -477,3 +477,40 @@ button.fila-enlace, button.fila-enlace:hover:not(:disabled) {
 .leyenda { display: flex; gap: 1rem; margin: 0; font-size: .75rem; }
 .detalle-cabecera { display: flex; align-items: center; gap: .75rem; }
 .detalle-cabecera h2 { margin: 0; font-size: 1.1rem; }
+
+/* ---------- Plan y Categorías ---------- */
+.lista-plan, .lista-limites { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
+.lista-plan button, .lista-plan button:hover:not(:disabled), .limite-fila, button.limite-fila:hover:not(:disabled) {
+  display: flex; flex-wrap: wrap; width: 100%; align-items: center; justify-content: space-between; gap: .3rem .75rem;
+  background: var(--superficie); color: inherit; border: 2px solid transparent; border-radius: 14px;
+  padding: .5rem .75rem; font-weight: 400; font-size: .875rem; text-align: left; text-decoration: none;
+}
+.lista-plan button.activa, .lista-plan button.activa:hover { border-color: var(--acento); }
+.lista-plan .barra-avance, .limite-fila .barra-avance { display: block; flex-basis: 100%; height: 6px; }
+.lista-plan .barra-relleno, .limite-fila .barra-relleno { display: block; }
+.lista-plan .excedida .barra-relleno, .lista-limites .excedida .barra-relleno { background: var(--error); }
+.lista-plan .pildora, .limite-fila .pildora { margin-left: .4rem; }
+.lista-limites li.excedida .limite-fila { border-color: var(--error); }
+.editar-limite { padding: .75rem .25rem .25rem; }
+.por-asignar { margin: 0; text-align: center; }
+.barra-apilada.asignacion > div { background: var(--acento); }
+.barra-apilada.asignacion { margin: 0; }
+.panel-limite { position: sticky; bottom: calc(var(--nav-alto) + env(safe-area-inset-bottom) + .5rem); box-shadow: 0 -8px 20px -14px rgba(20, 22, 43, .5); display: grid; gap: .5rem; padding: .75rem; }
+.panel-limite p { margin: 0; }
+.pasos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.exacto { display: flex; gap: .5rem; }
+.exacto input { flex: 1; width: auto; text-align: right; }
+@media (min-width: 760px) { .panel-limite { bottom: 1rem; } }
+
+/* ---------- Ajustes ---------- */
+.grupo-ajustes > p { margin: -.25rem 0 .6rem; font-size: .85rem; }
+.ajuste { border-top: 1px solid var(--borde); }
+button.ajuste-fila, button.ajuste-fila:hover:not(:disabled) {
+  display: flex; width: 100%; align-items: center; justify-content: space-between; gap: .75rem;
+  background: none; color: inherit; padding: .55rem 0; border-radius: 6px; font-weight: 400; text-align: left;
+}
+.ajuste-fila > span:first-child { display: grid; min-width: 0; }
+.ajuste-fila > span:first-child .suave { font-size: .8rem; }
+.ajuste-fila > span:last-child { text-align: right; white-space: nowrap; font-weight: 600; }
+.ajuste-cuerpo { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; padding-bottom: .75rem; }
+.ajuste-cuerpo .tarjeta { border: 0; padding: 0; border-radius: 0; }
