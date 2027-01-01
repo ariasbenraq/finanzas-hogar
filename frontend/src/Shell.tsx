@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   api,
   type Banco,
@@ -50,6 +50,13 @@ export default function Shell() {
   const [detalle, setDetalle] = useState(false); // Resumen: viendo una tarjeta o el efectivo
   const [editando, setEditando] = useState<Movimiento | null>(null);
   const refrescar = () => setVersion((v) => v + 1);
+
+  // En el celular se desplaza solo el contenido, no la página: al cambiar de vista se vuelve arriba.
+  const contenido = useRef<HTMLElement>(null);
+  useEffect(() => {
+    contenido.current?.scrollTo(0, 0);
+    window.scrollTo(0, 0);
+  }, [ruta, detalle]);
 
   const activos = metodos?.filter((m) => m.activo) ?? [];
   // Sin elección (o si la tarjeta elegida se desactivó) se muestra la principal, la primera de la lista.
@@ -149,13 +156,12 @@ export default function Shell() {
   const abrir = (v: string) => {
     elegir(v);
     setDetalle(true);
-    window.scrollTo(0, 0);
   };
 
   const titulo = TABS.find((t) => t.ruta === ruta)?.titulo ?? '';
 
   return (
-    <>
+    <div className="app">
       <header className="barra">
         <strong className="marca">Finanzas</strong>
         <h1 className="pagina-titulo">{titulo}</h1>
@@ -192,7 +198,7 @@ export default function Shell() {
         </a>
       </header>
 
-      <main className="contenido">
+      <main className="contenido" ref={contenido}>
         {ruta === 'resumen' &&
           (detalle ? (
             <DetalleMetodo
@@ -270,6 +276,6 @@ export default function Shell() {
           />
         )}
       </main>
-    </>
+    </div>
   );
 }

@@ -522,3 +522,23 @@ button.ajuste-fila, button.ajuste-fila:hover:not(:disabled) {
 .ajuste-cuerpo .tarjeta { border: 0; padding: 0; border-radius: 0; }
 
 .segmentos.tres { grid-template-columns: repeat(3, 1fr); }
+
+/* ---------- Celular: la app ocupa la pantalla y solo se desplaza el contenido ----------
+   Sin elementos fijos sobre una página que se desplaza: en Safari de iPhone el contenido se
+   asomaba por debajo del menú. */
+@media (max-width: 759.98px) {
+  .app { position: relative; display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+  .barra { position: static; flex: none; }
+  .nav { position: absolute; }
+  .contenido {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin-bottom: calc(var(--nav-alto) + env(safe-area-inset-bottom));
+    padding-bottom: 1.5rem;
+  }
+  .panel-limite { bottom: 0; }
+  .error-fijo { top: 0; }
+}
