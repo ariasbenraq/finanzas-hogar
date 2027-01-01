@@ -5,6 +5,7 @@ import { dinero, moneda } from './format';
 import { AVISO } from './AvisoPresupuesto';
 import { PeriodoPlegable } from './SelectorPeriodo';
 import Impacto, { excedente } from './Impacto';
+import NuevaCategoria from './NuevaCategoria';
 
 // Porcentaje del límite que lleva gastado; las que no tienen límite van al final.
 const uso = (c: CategoriaGastada) => (c.limite ? c.gastado / c.limite : -1);
@@ -22,10 +23,7 @@ export default function Categorias({
   const [periodos, setPeriodos] = useState<Periodo[] | null>(null);
   const [periodo, setPeriodo] = useState(''); // vacío = ciclo actual
   const [datos, setDatos] = useState<GastoCategorias | null>(null);
-  const [nueva, setNueva] = useState('');
-  const [nuevoLimite, setNuevoLimite] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [creando, setCreando] = useState(false);
   const principal = metodos[0]?.id; // la lista llega con la principal primero
 
   useEffect(() => {
@@ -65,8 +63,6 @@ export default function Categorias({
   const ordenadas = [...(datos?.categorias ?? [])].sort((a, b) => uso(b) - uso(a) || b.gastado - a.gastado);
   const presupuesto = datos?.presupuesto ?? null;
   const libre = presupuesto == null ? null : Math.round((presupuesto - asignado) * 100) / 100;
-  const limiteNueva = leerLimite(nuevoLimite);
-  const bloqueada = limiteNueva === undefined || excedente(presupuesto, asignado, limiteNueva ?? 0, 0) > 0;
 
   const sin = datos?.sin_categoria;
 
@@ -126,47 +122,7 @@ export default function Categorias({
           </ul>
 
           {libre != null && libre >= 0 && <p className="suave por-asignar">Puedes darle hasta {dinero(libre, 'S')}</p>}
-          {!creando ? (
-            <button type="button" className="secundario" onClick={() => setCreando(true)}>
-              + Nueva categoría
-            </button>
-          ) : (
-            <section className="tarjeta">
-              <h2>Nueva categoría</h2>
-              <form
-                className="form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!nueva.trim() || bloqueada) return;
-                  void ejecutar(() => api.crearCategoria(nueva.trim(), limiteNueva ?? null)).then((ok) => {
-                    if (!ok) return;
-                    setNueva('');
-                    setNuevoLimite('');
-                    setCreando(false);
-                  });
-                }}
-              >
-                <label>
-                  Nombre
-                  <input maxLength={40} autoFocus value={nueva} onChange={(e) => setNueva(e.target.value)} />
-                </label>
-                <label>
-                  Límite en soles (opcional)
-                  <input inputMode="decimal" value={nuevoLimite} onChange={(e) => setNuevoLimite(soloMonto(e.target.value))} />
-                </label>
-                <Impacto global={presupuesto} otros={asignado} nuevo={limiteNueva ?? 0} previo={0} />
-                {limiteNueva === undefined && <p className="error">El límite debe ser mayor a 0, o vacío.</p>}
-                <div className="acciones-form">
-                  <button type="button" className="secundario" onClick={() => setCreando(false)}>
-                    Cancelar
-                  </button>
-                  <button type="submit" disabled={!nueva.trim() || bloqueada}>
-                    Agregar
-                  </button>
-                </div>
-              </form>
-            </section>
-          )}
+          <NuevaCategoria presupuesto={presupuesto} asignado={asignado} onCreada={onCambio} />
         </>
       )}
     </div>
