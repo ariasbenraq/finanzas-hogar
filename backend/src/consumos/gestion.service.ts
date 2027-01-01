@@ -1,6 +1,7 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { Pool, type PoolClient } from 'pg';
 import { PG } from '../infra.module.js';
+import { PresupuestoService } from '../presupuesto/presupuesto.service.js';
 import { MetodosService } from '../metodos/metodos.service.js';
 import { GASTOS } from './categoria.js';
 import { ConsumosService } from './consumos.service.js';
@@ -20,6 +21,7 @@ export class GestionService {
     @Inject(PG) private pg: Pool,
     private consumos: ConsumosService,
     private metodos: MetodosService,
+    private presupuesto: PresupuestoService,
   ) {}
 
   // ---------- Categorías ----------
@@ -93,27 +95,14 @@ export class GestionService {
 
   // La suma de los límites en soles no puede superar el presupuesto mensual.
   async guardarLimite(id: number, limite: number | null, limiteUsd: number | null) {
-    if (limite != null) {
-      const { rows } = await this.pg.query(
-        `SELECT (SELECT valor::float8 FROM app.config WHERE clave = 'presupuesto_tarjeta_soles') AS presupuesto,
-                COALESCE((SELECT SUM(limite) FROM app.categorias WHERE id <> $1), 0)::float8 AS otros,
-                COALESCE((SELECT limite FROM app.categorias WHERE id = $1), 0)::float8 AS previo`,
-        [id],
+    await this.presupuesto.conBloqueo(async (c) => {
+      await this.presupuesto.validarCategoria(c, id, limite);
+      const { rowCount } = await c.query(
+        `UPDATE app.categorias SET limite = $2, limite_usd = $3 WHERE id = $1`,
+        [id, limite, limiteUsd],
       );
-      const { presupuesto, otros, previo } = rows[0];
-      // Reducir un límite siempre se permite, aunque la suma ya esté excedida.
-      if (presupuesto != null && limite > previo && Math.round((otros + limite - presupuesto) * 100) > 0) {
-        const libre = Math.max(0, presupuesto - otros);
-        throw new BadRequestException(
-          `los límites superarían tu presupuesto de S/ ${presupuesto.toFixed(2)}: para esta categoría quedan S/ ${libre.toFixed(2)}`,
-        );
-      }
-    }
-    const { rowCount } = await this.pg.query(
-      `UPDATE app.categorias SET limite = $2, limite_usd = $3 WHERE id = $1`,
-      [id, limite, limiteUsd],
-    );
-    if (!rowCount) throw new NotFoundException('categoría no encontrada');
+      if (!rowCount) throw new NotFoundException('categoría no encontrada');
+    });
     return { ok: true };
   }
 
@@ -125,13 +114,16 @@ export class GestionService {
     if (rows.length > 0) throw new BadRequestException('Ya existe una categoría con ese nombre');
   }
 
-  async crearCategoria(nombre: string) {
+  async crearCategoria(nombre: string, limite: number | null) {
     await this.existeNombre(nombre, null);
-    const { rows } = await this.pg.query(
-      `INSERT INTO app.categorias (nombre) VALUES ($1) RETURNING id, nombre`,
-      [nombre],
-    );
-    return rows[0];
+    return this.presupuesto.conBloqueo(async (c) => {
+      await this.presupuesto.validarCategoria(c, null, limite);
+      const { rows } = await c.query(
+        `INSERT INTO app.categorias (nombre, limite) VALUES ($1, $2) RETURNING id, nombre`,
+        [nombre, limite],
+      );
+      return rows[0] as { id: number; nombre: string };
+    });
   }
 
   async renombrarCategoria(id: number, nombre: string) {

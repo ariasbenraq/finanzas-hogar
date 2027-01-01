@@ -360,6 +360,9 @@ button.icono { width: 44px; padding: 0; font-size: 1.4rem; line-height: 1; }
 .lista-categorias button { min-height: 40px; padding: .4rem .8rem; font-size: .875rem; }
 .nueva-categoria { display: flex; gap: .5rem; }
 .nueva-categoria input { flex: 1; width: auto; min-width: 0; }
+.nueva-categoria input.limite { flex: 0 1 7rem; }
+.impacto { margin-top: .6rem; }
+.impacto .error { margin-top: .4rem; }
 .correo { margin: 0 0 .75rem; overflow-wrap: anywhere; }
 
 /* ---------- Escritorio: la navegación pasa a la cabecera ---------- */

@@ -106,7 +106,7 @@ export class GestionController {
 
   @Post('categorias')
   crearCategoria(@Body() body: Record<string, unknown>) {
-    return this.svc.crearCategoria(nombreValido(body));
+    return this.svc.crearCategoria(nombreValido(body), limiteValido(body?.limite));
   }
 
   @Put('categorias/:id')

@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import type { Banco, Metodo, Presupuesto, Resumen } from './api';
+import { useEffect, useState, type ReactNode } from 'react';
+import { api, type Asignacion, type Banco, Metodo, Presupuesto, Resumen } from './api';
 import { useAuth } from './auth';
 import { CicloEditor } from './Ciclo';
 import { BancoForm } from './Banco';
@@ -20,10 +20,20 @@ interface Props {
 export default function Ajustes(props: Props) {
   const { metodos, selector, metodo, resumen, banco, onBanco, global, onCambio } = props;
   const { email, logout } = useAuth();
+  const [asignacion, setAsignacion] = useState<Asignacion | null>(null);
+  // Se vuelve a pedir cuando cambian las tarjetas o el presupuesto global.
+  useEffect(() => {
+    api.asignacion().then(setAsignacion).catch(() => setAsignacion(null));
+  }, [metodos, global]);
   return (
     <div className="pagina">
-      <MetodosPago metodos={metodos} onCambio={onCambio} />
-      {global && <PresupuestoGlobalForm key={global.monto ?? 'sin'} actual={global.monto} onCambio={onCambio} />}
+      <MetodosPago metodos={metodos} global={asignacion?.presupuesto ?? null} onCambio={onCambio} />
+      {global && <PresupuestoGlobalForm
+          key={global.monto ?? 'sin'}
+          actual={global.monto}
+          asignacion={asignacion}
+          onCambio={onCambio}
+        />}
 
       <h2 className="nota-seccion">Corte y datos del banco</h2>
       {selector}

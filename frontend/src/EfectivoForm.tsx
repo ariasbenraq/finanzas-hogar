@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { soloMonto } from './entrada';
 import { api, type CategoriaGasto, type Movimiento } from './api';
 
 interface Borrador {
@@ -149,7 +150,7 @@ export default function EfectivoForm({ activo, editando, categorias, onCancelar,
           placeholder="0.00"
           aria-label="Monto"
           value={f.monto}
-          onChange={(e) => set('monto', e.target.value)}
+          onChange={(e) => set('monto', soloMonto(e.target.value))}
           required
         />
       </div>

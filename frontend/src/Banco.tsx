@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, type Banco, type BancoDatos, type BancoMoneda, type Metodo, type Resumen } from './api';
+import { soloMonto } from './entrada';
 import { dinero, etiquetaPeriodo, moneda as monedaDatos } from './format';
 
 const MONEDAS = ['S', 'D'] as const;
@@ -205,7 +206,7 @@ export function BancoForm({
                     inputMode="decimal"
                     placeholder="0.00"
                     value={form[mon][campo]}
-                    onChange={(e) => editar(mon, campo, e.target.value)}
+                    onChange={(e) => editar(mon, campo, soloMonto(e.target.value))}
                   />
                 </label>
               ))}
