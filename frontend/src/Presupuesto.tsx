@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { api, type Asignacion, type Presupuesto as PresupuestoDatos } from './api';
+import { Fragment, useState } from 'react';
+import { api, type Asignacion, type GastoTarjeta, type Metodo, type Presupuesto as PresupuestoDatos } from './api';
 import { soloMonto } from './entrada';
 import { dinero } from './format';
 
@@ -30,15 +30,55 @@ export default function Presupuesto({ titulo, datos }: { titulo: string; datos: 
           Proyección {dinero(datos.proyeccion, datos.moneda)} ({Math.round((datos.proyeccion / datos.monto) * 100)}%)
         </span>
       </div>
+      {datos.tarjetas && <Detalle tarjetas={datos.tarjetas} efectivo={datos.efectivo} />}
     </section>
+  );
+}
+
+// Cuánto lleva cada tarjeta frente a su presupuesto y, aparte, el efectivo del ciclo.
+function Detalle({ tarjetas, efectivo }: { tarjetas: GastoTarjeta[]; efectivo: PresupuestoDatos['efectivo'] }) {
+  const usd = (n: number) => (n > 0 ? ` · ${dinero(n, 'D')}` : '');
+  return (
+    <>
+      <ul className="detalle-tarjetas">
+        {tarjetas.map((t) => (
+          <li key={t.id}>
+            <span>
+              <span className="punto" style={{ background: t.color }} />
+              {t.nombre}
+            </span>
+            <span className={t.presupuesto != null && t.gastado > t.presupuesto ? 'error' : undefined}>
+              <strong>{dinero(t.gastado, 'S')}</strong>
+              <span className="suave">
+                {t.presupuesto != null ? ` de ${dinero(t.presupuesto, 'S')}` : ' · sin presupuesto'}
+                {usd(t.gastado_usd)}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {efectivo && (
+        <div className="detalle-efectivo">
+          <span>
+            Efectivo del ciclo <span className="suave">(aparte del presupuesto)</span>
+          </span>
+          <span>
+            <strong>{dinero(efectivo.gastado, 'S')}</strong>
+            <span className="suave">{usd(efectivo.gastado_usd)}</span>
+          </span>
+        </div>
+      )}
+    </>
   );
 }
 
 export function PresupuestoGlobalForm({
   actual,
   asignacion,
+  metodos,
   onCambio,
 }: {
+  metodos: Metodo[];
   actual: number | null;
   asignacion: Asignacion | null;
   onCambio: () => void;
@@ -87,13 +127,24 @@ export function PresupuestoGlobalForm({
               ['Asignado a categorías', asignacion.categorias],
             ] as const
           ).map(([nombre, monto]) => (
-            <div key={nombre}>
-              <dt>{nombre}</dt>
-              <dd className={monto > actual ? 'error' : undefined}>
-                {dinero(monto, 'S')}
-                {monto > actual && ' · excede el global'}
-              </dd>
-            </div>
+            <Fragment key={nombre}>
+              <div>
+                <dt>{nombre}</dt>
+                <dd className={monto > actual ? 'error' : undefined}>
+                  {dinero(monto, 'S')}
+                  {monto > actual ? ' · excede el global' : ` · libre ${dinero(actual - monto, 'S')}`}
+                </dd>
+              </div>
+              {nombre === 'Asignado a tarjetas' &&
+                metodos
+                  .filter((m) => m.activo)
+                  .map((m) => (
+                    <div key={m.id} className="subfila">
+                      <dt>{m.nombre}</dt>
+                      <dd>{m.presupuesto == null ? 'sin presupuesto' : dinero(m.presupuesto, 'S')}</dd>
+                    </div>
+                  ))}
+            </Fragment>
           ))}
         </dl>
       )}

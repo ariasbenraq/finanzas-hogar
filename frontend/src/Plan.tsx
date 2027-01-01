@@ -90,6 +90,8 @@ function Contenido({ datos }: { datos: GastoCategorias }) {
         )}
       </section>
 
+      <Reparto datos={datos} />
+
       <div className="destacados">
         <section className="tarjeta">
           <h2>Donde más gastas</h2>
@@ -153,6 +155,37 @@ function Contenido({ datos }: { datos: GastoCategorias }) {
         </section>
       )}
     </>
+  );
+}
+
+// Cuánto suman los límites por categoría y cuánto del presupuesto queda sin repartir.
+function Reparto({ datos }: { datos: GastoCategorias }) {
+  const { categorias, presupuesto } = datos;
+  const asignado = categorias.reduce((s, c) => s + Math.round((c.limite ?? 0) * 100), 0) / 100;
+  const libre = presupuesto == null ? null : Math.round((presupuesto - asignado) * 100) / 100;
+  const sinLimite = categorias.filter((c) => c.limite == null).length;
+
+  return (
+    <section className="tarjeta">
+      <h2>Límites por categoría</h2>
+      <p className="presupuesto-cifras">
+        <strong>{dinero(asignado, 'S')}</strong>
+        <span className="suave">
+          {' '}
+          asignado{presupuesto != null && ` de ${dinero(presupuesto, 'S')}`}
+        </span>
+      </p>
+      {libre != null && (
+        <p className={libre < 0 ? 'error' : 'suave'}>
+          {libre < 0 ? `Los límites superan el presupuesto en ${dinero(-libre, 'S')}` : `Por asignar: ${dinero(libre, 'S')}`}
+        </p>
+      )}
+      {sinLimite > 0 && (
+        <p className="suave">
+          {sinLimite} {sinLimite === 1 ? 'categoría sin límite' : 'categorías sin límite'}
+        </p>
+      )}
+    </section>
   );
 }
 

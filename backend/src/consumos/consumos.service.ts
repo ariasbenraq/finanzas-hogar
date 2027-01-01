@@ -135,7 +135,7 @@ export class ConsumosService {
 
   // Presupuesto global: la suma en soles de todas las tarjetas en sus ciclos con esa etiqueta.
   async presupuestoGlobal(periodo: string) {
-    const [{ rows: config }, { rows }] = await Promise.all([
+    const [{ rows: config }, { rows }, { rows: tarjetas }, { rows: efectivo }] = await Promise.all([
       this.pg.query(`SELECT valor::float8 AS monto FROM app.config WHERE clave = 'presupuesto_tarjeta_soles'`),
       this.pg.query(
         `SELECT COALESCE(SUM(t.total), 0)::float8 AS gastado,
@@ -149,8 +149,31 @@ export class ConsumosService {
           CROSS JOIN (SELECT (now() AT TIME ZONE 'America/Lima')::date AS hoy) h`,
         [periodo],
       ),
+      // Detalle por tarjeta: las activas y las que, aun desactivadas, tengan gasto en el ciclo.
+      this.pg.query(
+        `SELECT p.id, p.nombre, p.color, p.presupuesto::float8 AS presupuesto,
+                COALESCE(SUM(m.monto) FILTER (WHERE m.moneda = 'S'), 0)::float8 AS gastado,
+                COALESCE(SUM(m.monto) FILTER (WHERE m.moneda = 'D'), 0)::float8 AS gastado_usd
+           FROM app.metodos_pago p
+           LEFT JOIN app.v_movimientos m
+             ON m.metodo_id = p.id AND m.fuente = 'tarjeta' AND m.periodo = $1::date
+          GROUP BY p.id
+         HAVING p.activo OR COUNT(m.clave) > 0
+          ORDER BY p.es_principal DESC, p.id`,
+        [periodo],
+      ),
+      this.pg.query(
+        `SELECT COALESCE(SUM(monto) FILTER (WHERE moneda = 'S'), 0)::float8 AS gastado,
+                COALESCE(SUM(monto) FILTER (WHERE moneda = 'D'), 0)::float8 AS gastado_usd
+           FROM app.v_movimientos WHERE periodo = $1::date AND fuente = 'efectivo'`,
+        [periodo],
+      ),
     ]);
-    return this.presupuesto(config[0]?.monto ?? null, rows[0].gastado, rows[0].proyeccion);
+    return {
+      ...this.presupuesto(config[0]?.monto ?? null, rows[0].gastado, rows[0].proyeccion),
+      tarjetas,
+      efectivo: efectivo[0],
+    };
   }
 
   async guardarPresupuestoGlobal(monto: number) {
