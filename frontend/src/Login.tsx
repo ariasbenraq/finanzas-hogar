@@ -24,10 +24,12 @@ export default function Login() {
   }
 
   return (
-    <main className="centro">
-      <form className="tarjeta login" onSubmit={onSubmit}>
-        <h1>Finanzas</h1>
-        <p className="suave">Inicia sesión para ver tus consumos.</p>
+    <main className="login-pagina">
+      <form className="login" onSubmit={onSubmit}>
+        <header>
+          <h1>Finanzas</h1>
+          <p className="suave">Cuánto te queda, sin ruido.</p>
+        </header>
 
         <label>
           Correo

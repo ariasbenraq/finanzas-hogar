@@ -23,11 +23,11 @@ import Plan from './Plan';
 import AvisoPresupuesto from './AvisoPresupuesto';
 
 const TABS: { ruta: Ruta; texto: string; titulo: string; icono: string }[] = [
-  { ruta: 'resumen', texto: 'Resumen', titulo: 'Resumen', icono: 'M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z' },
-  { ruta: 'movimientos', texto: 'Movimientos', titulo: 'Movimientos', icono: 'M4 6h16M4 12h16M4 18h10' },
+  { ruta: 'resumen', texto: 'Resumen', titulo: 'Resumen', icono: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z' },
+  { ruta: 'movimientos', texto: 'Movimientos', titulo: 'Movimientos', icono: 'M5 7h14M5 12h14M5 17h9' },
   { ruta: 'registrar', texto: 'Registrar', titulo: 'Registrar gasto', icono: 'M12 5v14M5 12h14' },
-  { ruta: 'plan', texto: 'Plan', titulo: 'Mi plan', icono: 'M12 3a9 9 0 109 9h-9V3zM16 3.5V8h4.5A9 9 0 0016 3.5z' },
-  { ruta: 'categorias', texto: 'Categorías', titulo: 'Categorías', icono: 'M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 0h6v6h-6v-6z' },
+  { ruta: 'plan', texto: 'Plan', titulo: 'Mi plan', icono: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M8 14v6' },
+  { ruta: 'categorias', texto: 'Categorías', titulo: 'Categorías', icono: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z' },
   { ruta: 'ajustes', texto: 'Ajustes', titulo: 'Ajustes', icono: 'M12 15a3 3 0 100-6 3 3 0 000 6zm7.4-3a7.4 7.4 0 00-.1-1.2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 00-2-1.2L14.5 3h-4l-.4 2.6a7.6 7.6 0 00-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 000 2.4l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 002 1.2l.4 2.6h4l.4-2.6a7.6 7.6 0 002-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z' },
 ];
 
