@@ -28,7 +28,18 @@ export interface Ciclo {
 }
 
 // Presupuesto mensual de la tarjeta (en soles) frente a lo gastado y lo proyectado.
+export interface GastoTarjeta {
+  id: number;
+  nombre: string;
+  color: string;
+  presupuesto: number | null;
+  gastado: number; // soles
+  gastado_usd: number;
+}
+
 export interface Presupuesto {
+  tarjetas?: GastoTarjeta[]; // solo en el global
+  efectivo?: { gastado: number; gastado_usd: number };
   moneda: string;
   monto: number | null;
   gastado: number;

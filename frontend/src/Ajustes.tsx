@@ -32,6 +32,7 @@ export default function Ajustes(props: Props) {
           key={global.monto ?? 'sin'}
           actual={global.monto}
           asignacion={asignacion}
+          metodos={metodos}
           onCambio={onCambio}
         />}
 
