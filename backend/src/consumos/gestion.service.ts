@@ -2,8 +2,10 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from '@nes
 import { Pool, type PoolClient } from 'pg';
 import { PG } from '../infra.module.js';
 import { PresupuestoService } from '../presupuesto/presupuesto.service.js';
-import { MetodosService } from '../metodos/metodos.service.js';
+import { MetodosService, SQL_HOY } from '../metodos/metodos.service.js';
 import { GASTOS } from './categoria.js';
+
+export type AmbitoCategoria = 'tarjeta' | 'efectivo';
 import { ConsumosService } from './consumos.service.js';
 
 export interface EfectivoDatos {
@@ -26,12 +28,12 @@ export class GestionService {
 
   // ---------- Categorías ----------
   async categorias() {
-    const { rows } = await this.pg.query(`SELECT id, nombre FROM app.categorias ORDER BY lower(nombre)`);
-    return rows as { id: number; nombre: string }[];
+    const { rows } = await this.pg.query(`SELECT id, nombre, ambito FROM app.categorias ORDER BY lower(nombre)`);
+    return rows as { id: number; nombre: string; ambito: AmbitoCategoria }[];
   }
 
-  // Gasto del ciclo por categoría junto a sus límites. Solo las tarjetas cuentan contra el
-  // presupuesto; el efectivo va aparte. "anterior" es el ciclo previo hasta el mismo día.
+  // Gasto con tarjeta del ciclo por categoría junto a sus límites; el efectivo tiene su propia
+  // vista por mes. "anterior" es el ciclo previo hasta el mismo día.
   async gastoCategorias(pedido?: string) {
     const { metodo } = await this.consumos.ambito();
     const vigente = await this.consumos.periodoActual(metodo);
@@ -53,25 +55,23 @@ export class GestionService {
     const [{ rows: categorias }, { rows: gastos }, { rows: config }] = await Promise.all([
       this.pg.query(
         `SELECT id, nombre, limite::float8 AS limite, limite_usd::float8 AS limite_usd
-           FROM app.categorias ORDER BY lower(nombre)`,
+           FROM app.categorias WHERE ambito = 'tarjeta' ORDER BY lower(nombre)`,
       ),
       this.pg.query(
         `SELECT m.categoria_id,
-           COALESCE(SUM(m.monto) FILTER (WHERE m.periodo = $1::date AND m.fuente = 'tarjeta' AND m.moneda = 'S'), 0)::float8 AS gastado,
-           COALESCE(SUM(m.monto) FILTER (WHERE m.periodo = $1::date AND m.fuente = 'tarjeta' AND m.moneda = 'D'), 0)::float8 AS gastado_usd,
-           COALESCE(SUM(m.monto) FILTER (WHERE m.periodo = $1::date AND m.fuente = 'efectivo' AND m.moneda = 'S'), 0)::float8 AS efectivo,
-           COALESCE(SUM(m.monto) FILTER (WHERE m.periodo = $1::date AND m.fuente = 'efectivo' AND m.moneda = 'D'), 0)::float8 AS efectivo_usd,
-           COALESCE(SUM(m.monto) FILTER (WHERE m.periodo <> $1::date AND m.fuente = 'tarjeta' AND m.moneda = 'S'
+           COALESCE(SUM(m.monto) FILTER (WHERE m.periodo = $1::date AND m.moneda = 'S'), 0)::float8 AS gastado,
+           COALESCE(SUM(m.monto) FILTER (WHERE m.periodo = $1::date AND m.moneda = 'D'), 0)::float8 AS gastado_usd,
+           COALESCE(SUM(m.monto) FILTER (WHERE m.periodo <> $1::date AND m.moneda = 'S'
              AND (m.fecha AT TIME ZONE 'America/Lima')::date < $2::date + $3::int), 0)::float8 AS anterior
            FROM ${GASTOS} m
-          WHERE m.periodo IN ($1::date, ($1::date - interval '1 month')::date)
+          WHERE m.fuente = 'tarjeta' AND m.periodo IN ($1::date, ($1::date - interval '1 month')::date)
           GROUP BY m.categoria_id`,
         [periodo, previo?.inicio ?? null, dia],
       ),
       this.pg.query(`SELECT valor::float8 AS monto FROM app.config WHERE clave = 'presupuesto_tarjeta_soles'`),
     ]);
 
-    const vacio = { gastado: 0, gastado_usd: 0, efectivo: 0, efectivo_usd: 0, anterior: 0 };
+    const vacio = { gastado: 0, gastado_usd: 0, anterior: 0 };
     const gastoDe = (id: number | null) => {
       const fila = gastos.find((g) => g.categoria_id === id);
       if (!fila) return vacio;
@@ -97,6 +97,10 @@ export class GestionService {
   async guardarLimite(id: number, limite: number | null, limiteUsd: number | null) {
     await this.presupuesto.conBloqueo(async (c) => {
       await this.presupuesto.validarCategoria(c, id, limite);
+      const { rows } = await c.query(`SELECT ambito FROM app.categorias WHERE id = $1`, [id]);
+      if (rows[0]?.ambito === 'efectivo' && (limite != null || limiteUsd != null)) {
+        throw new BadRequestException('el efectivo tiene un máximo mensual, no límites por categoría');
+      }
       const { rowCount } = await c.query(
         `UPDATE app.categorias SET limite = $2, limite_usd = $3 WHERE id = $1`,
         [id, limite, limiteUsd],
@@ -106,28 +110,34 @@ export class GestionService {
     return { ok: true };
   }
 
-  private async existeNombre(nombre: string, exceptoId: number | null) {
+  private async existeNombre(nombre: string, ambito: AmbitoCategoria, exceptoId: number | null) {
     const { rows } = await this.pg.query(
-      `SELECT 1 FROM app.categorias WHERE lower(btrim(nombre)) = lower($1) AND ($2::int IS NULL OR id <> $2)`,
-      [nombre, exceptoId],
+      `SELECT 1 FROM app.categorias
+        WHERE lower(btrim(nombre)) = lower($1) AND ambito = $2 AND ($3::int IS NULL OR id <> $3)`,
+      [nombre, ambito, exceptoId],
     );
     if (rows.length > 0) throw new BadRequestException('Ya existe una categoría con ese nombre');
   }
 
-  async crearCategoria(nombre: string, limite: number | null) {
-    await this.existeNombre(nombre, null);
+  async crearCategoria(nombre: string, limite: number | null, ambito: AmbitoCategoria) {
+    if (ambito === 'efectivo' && limite != null) {
+      throw new BadRequestException('el efectivo tiene un máximo mensual, no límites por categoría');
+    }
+    await this.existeNombre(nombre, ambito, null);
     return this.presupuesto.conBloqueo(async (c) => {
       await this.presupuesto.validarCategoria(c, null, limite);
       const { rows } = await c.query(
-        `INSERT INTO app.categorias (nombre, limite) VALUES ($1, $2) RETURNING id, nombre`,
-        [nombre, limite],
+        `INSERT INTO app.categorias (nombre, limite, ambito) VALUES ($1, $2, $3) RETURNING id, nombre, ambito`,
+        [nombre, limite, ambito],
       );
-      return rows[0] as { id: number; nombre: string };
+      return rows[0] as { id: number; nombre: string; ambito: AmbitoCategoria };
     });
   }
 
   async renombrarCategoria(id: number, nombre: string) {
-    await this.existeNombre(nombre, id);
+    const { rows: previa } = await this.pg.query(`SELECT ambito FROM app.categorias WHERE id = $1`, [id]);
+    if (previa.length === 0) throw new NotFoundException('categoría no encontrada');
+    await this.existeNombre(nombre, previa[0].ambito, id);
     const { rows } = await this.pg.query(
       `UPDATE app.categorias SET nombre = $2 WHERE id = $1 RETURNING id, nombre`,
       [id, nombre],
@@ -150,8 +160,7 @@ export class GestionService {
     if (categoriaId == null) {
       await this.pg.query(`DELETE FROM app.consumo_categoria WHERE movimiento_clave = $1`, [clave]);
     } else {
-      const { rows } = await this.pg.query(`SELECT 1 FROM app.categorias WHERE id = $1`, [categoriaId]);
-      if (rows.length === 0) throw new NotFoundException('categoría no encontrada');
+      await this.validarAmbito(clave, categoriaId);
       await this.pg.query(
         `INSERT INTO app.consumo_categoria (movimiento_clave, categoria_id) VALUES ($1, $2)
          ON CONFLICT (movimiento_clave) DO UPDATE SET categoria_id = EXCLUDED.categoria_id`,
@@ -159,6 +168,72 @@ export class GestionService {
       );
     }
     await this.consumos.invalidar();
+    return { ok: true };
+  }
+
+  // La categoría tiene que ser del ámbito del movimiento (tarjeta o efectivo).
+  private async validarAmbito(clave: string, categoriaId: number) {
+    const { rows } = await this.pg.query(
+      `SELECT k.ambito, m.fuente
+         FROM app.categorias k LEFT JOIN app.v_movimientos m ON m.clave = $1
+        WHERE k.id = $2`,
+      [clave, categoriaId],
+    );
+    if (!rows[0]) throw new NotFoundException('categoría no encontrada');
+    if (rows[0].fuente == null) throw new NotFoundException('movimiento no encontrado');
+    if (rows[0].ambito !== rows[0].fuente) {
+      throw new BadRequestException(`esa categoría no es de ${rows[0].fuente}`);
+    }
+  }
+
+  // ---------- Efectivo del mes ----------
+  // Gasto en efectivo del mes calendario en curso frente a su máximo, por categoría. Lo que no
+  // tiene categoría de efectivo se suma en "Otros".
+  async efectivoMes() {
+    const { rows: hoy } = await this.pg.query(`SELECT ${SQL_HOY} AS hoy`);
+    const mes = (hoy[0].hoy as string).slice(0, 7);
+    const [{ rows: config }, { rows: categorias }, { rows: gastos }] = await Promise.all([
+      this.pg.query(`SELECT valor::float8 AS maximo FROM app.config WHERE clave = 'maximo_efectivo'`),
+      this.pg.query(`SELECT id, nombre FROM app.categorias WHERE ambito = 'efectivo' ORDER BY lower(nombre)`),
+      this.pg.query(
+        `SELECT g.categoria_id,
+                COALESCE(SUM(g.monto) FILTER (WHERE g.moneda = 'S'), 0)::float8 AS gastado,
+                COALESCE(SUM(g.monto) FILTER (WHERE g.moneda = 'D'), 0)::float8 AS gastado_usd
+           FROM ${GASTOS} g
+          WHERE g.fuente = 'efectivo' AND g.periodo = $1::date
+          GROUP BY g.categoria_id`,
+        [`${mes}-25`],
+      ),
+    ]);
+
+    const lista = categorias.map((c) => ({ id: c.id as number | null, nombre: c.nombre as string, gastado: 0, gastado_usd: 0 }));
+    const otros = lista.find((c) => c.nombre.toLowerCase() === 'otros');
+    for (const g of gastos) {
+      let destino = lista.find((c) => c.id === g.categoria_id) ?? otros;
+      if (!destino) lista.push((destino = { id: null, nombre: 'Sin categoría', gastado: 0, gastado_usd: 0 }));
+      destino.gastado = Math.round((destino.gastado + g.gastado) * 100) / 100;
+      destino.gastado_usd = Math.round((destino.gastado_usd + g.gastado_usd) * 100) / 100;
+    }
+    const suma = (campo: 'gastado' | 'gastado_usd') => lista.reduce((s, c) => s + Math.round(c[campo] * 100), 0) / 100;
+    return {
+      mes,
+      maximo: (config[0]?.maximo ?? null) as number | null,
+      gastado: suma('gastado'),
+      gastado_usd: suma('gastado_usd'),
+      categorias: lista,
+    };
+  }
+
+  // null quita el máximo.
+  async guardarMaximoEfectivo(monto: number | null) {
+    if (monto == null) await this.pg.query(`DELETE FROM app.config WHERE clave = 'maximo_efectivo'`);
+    else {
+      await this.pg.query(
+        `INSERT INTO app.config (clave, valor) VALUES ('maximo_efectivo', $1)
+         ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor`,
+        [monto],
+      );
+    }
     return { ok: true };
   }
 
@@ -182,7 +257,7 @@ export class GestionService {
 
   async separarParte(clave: string, categoriaId: number, monto: number, nota: string | null) {
     if (!/^(c|e|n):\d+$/.test(clave)) throw new BadRequestException('clave de movimiento inválida');
-    await this.validarCategoria(categoriaId);
+    await this.validarAmbito(clave, categoriaId);
     const id = await this.conBloqueo(clave, async (c) => {
       // La comparación se hace en NUMERIC para no arrastrar errores de decimales.
       const { rows } = await c.query(
@@ -219,10 +294,15 @@ export class GestionService {
   }
 
   // ---------- Efectivo ----------
-  private async validarCategoria(id: number | null) {
-    if (id == null) return;
-    const { rows } = await this.pg.query(`SELECT 1 FROM app.categorias WHERE id = $1`, [id]);
-    if (rows.length === 0) throw new BadRequestException('categoría inexistente');
+  // Categoría de un gasto en efectivo. Devuelve su nombre, que sirve de concepto si no se escribe uno.
+  private async categoriaEfectivo(id: number | null): Promise<string | null> {
+    if (id == null) return null;
+    const { rows } = await this.pg.query(
+      `SELECT nombre FROM app.categorias WHERE id = $1 AND ambito = 'efectivo'`,
+      [id],
+    );
+    if (rows.length === 0) throw new BadRequestException('elige una categoría de efectivo');
+    return rows[0].nombre as string;
   }
 
   private async guardarCategoriaEfectivo(id: number, categoriaId: number | null) {
@@ -230,11 +310,12 @@ export class GestionService {
   }
 
   async crearEfectivo(d: EfectivoDatos) {
-    await this.validarCategoria(d.categoria_id);
+    const categoria = await this.categoriaEfectivo(d.categoria_id);
+    const concepto = d.establecimiento || categoria || 'Efectivo';
     const { rows } = await this.pg.query(
       `INSERT INTO app.gastos_efectivo (fecha, establecimiento, monto, moneda, nota)
        VALUES (($1::timestamp AT TIME ZONE 'America/Lima'), $2, $3, $4, $5) RETURNING id`,
-      [d.fecha, d.establecimiento, d.monto, d.moneda, d.nota],
+      [d.fecha, concepto, d.monto, d.moneda, d.nota],
     );
     const id = rows[0].id as number;
     await this.guardarCategoriaEfectivo(id, d.categoria_id);
@@ -243,7 +324,8 @@ export class GestionService {
   }
 
   async actualizarEfectivo(id: number, d: EfectivoDatos) {
-    await this.validarCategoria(d.categoria_id);
+    const categoria = await this.categoriaEfectivo(d.categoria_id);
+    const concepto = d.establecimiento || categoria || 'Efectivo';
     await this.conBloqueo(`e:${id}`, async (c) => {
       // Las partes ya separadas tienen que seguir cabiendo en el gasto, y en su misma moneda.
       const { rows } = await c.query(
@@ -266,7 +348,7 @@ export class GestionService {
            SET fecha = ($2::timestamp AT TIME ZONE 'America/Lima'),
                establecimiento = $3, monto = $4, moneda = $5, nota = $6
          WHERE id = $1`,
-        [id, d.fecha, d.establecimiento, d.monto, d.moneda, d.nota],
+        [id, d.fecha, concepto, d.monto, d.moneda, d.nota],
       );
       if (!rowCount) throw new NotFoundException('gasto no encontrado');
     });

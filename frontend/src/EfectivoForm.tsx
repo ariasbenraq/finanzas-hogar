@@ -80,7 +80,6 @@ export default function EfectivoForm({ activo, editando, categorias, onCancelar,
     if (!f.fecha) return 'La fecha es obligatoria';
     const m = Number(f.monto.replace(',', '.'));
     if (!f.monto.trim() || !Number.isFinite(m) || m <= 0) return 'El monto debe ser un número mayor a 0';
-    if (!f.establecimiento.trim()) return 'Indica en qué gastaste (establecimiento o concepto)';
     return null;
   }
 
@@ -156,7 +155,7 @@ export default function EfectivoForm({ activo, editando, categorias, onCancelar,
       </div>
 
       <label>
-        ¿En qué gastaste? *
+        ¿En qué gastaste? (opcional)
         <input
           type="text"
           maxLength={120}
@@ -164,7 +163,6 @@ export default function EfectivoForm({ activo, editando, categorias, onCancelar,
           placeholder="Ej. Menú, taxi, bodega"
           value={f.establecimiento}
           onChange={(e) => set('establecimiento', e.target.value)}
-          required
         />
       </label>
 
@@ -172,7 +170,7 @@ export default function EfectivoForm({ activo, editando, categorias, onCancelar,
         Categoría
         <select value={f.categoria_id} onChange={(e) => set('categoria_id', e.target.value)}>
           <option value="">Sin categoría</option>
-          {categorias.map((c) => (
+          {categorias.filter((c) => c.ambito === 'efectivo').map((c) => (
             <option key={c.id} value={c.id}>
               {c.nombre}
             </option>

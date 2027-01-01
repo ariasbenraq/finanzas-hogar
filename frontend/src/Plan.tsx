@@ -52,8 +52,6 @@ export default function Plan({ metodos, version }: { metodos: Metodo[]; version:
 function Contenido({ datos }: { datos: GastoCategorias }) {
   const { categorias, sin_categoria: sin, presupuesto, ciclo, actual } = datos;
   const gastado = categorias.reduce((s, c) => s + c.gastado, sin.gastado);
-  const efectivo = categorias.reduce((s, c) => s + c.efectivo, sin.efectivo);
-  const efectivoUsd = categorias.reduce((s, c) => s + c.efectivo_usd, sin.efectivo_usd);
   const queda = presupuesto == null ? null : presupuesto - gastado;
   const porDia = queda != null && ciclo.dias_restantes > 0 ? Math.max(0, queda) / ciclo.dias_restantes : null;
 
@@ -143,17 +141,6 @@ function Contenido({ datos }: { datos: GastoCategorias }) {
           </details>
         )}
       </section>
-
-      {(efectivo > 0 || efectivoUsd > 0) && (
-        <section className="tarjeta">
-          <h2>Efectivo y Plin</h2>
-          <p className="presupuesto-cifras">
-            <strong>{dinero(efectivo, 'S')}</strong>
-            {efectivoUsd > 0 && <span> · {dinero(efectivoUsd, 'D')}</span>}
-          </p>
-          <p className="suave">No se descuenta de tu presupuesto de tarjetas.</p>
-        </section>
-      )}
     </>
   );
 }

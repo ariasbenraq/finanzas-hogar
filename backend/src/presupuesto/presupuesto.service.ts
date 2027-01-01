@@ -21,7 +21,7 @@ export class PresupuestoService {
     const { rows } = await c.query(
       `SELECT (${SQL_GLOBAL}) AS presupuesto,
               COALESCE((SELECT SUM(presupuesto) FROM app.metodos_pago WHERE activo), 0)::float8 AS tarjetas,
-              COALESCE((SELECT SUM(limite) FROM app.categorias), 0)::float8 AS categorias`,
+              COALESCE((SELECT SUM(limite) FROM app.categorias WHERE ambito = 'tarjeta'), 0)::float8 AS categorias`,
     );
     return rows[0] as Asignacion;
   }

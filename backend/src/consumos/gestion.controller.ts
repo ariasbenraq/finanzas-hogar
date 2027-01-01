@@ -54,8 +54,8 @@ function efectivoValido(body: Record<string, unknown>): EfectivoDatos {
     throw new BadRequestException('fecha inválida (usa AAAA-MM-DDTHH:mm)');
   }
   const establecimiento = typeof body.establecimiento === 'string' ? body.establecimiento.trim() : '';
-  if (!establecimiento || establecimiento.length > 120) {
-    throw new BadRequestException('el establecimiento es obligatorio (máx. 120 caracteres)');
+  if (establecimiento.length > 120) {
+    throw new BadRequestException('el concepto admite hasta 120 caracteres');
   }
   const monto = Number(body.monto);
   if (!Number.isFinite(monto) || monto <= 0 || monto >= 1e10) {
@@ -106,7 +106,8 @@ export class GestionController {
 
   @Post('categorias')
   crearCategoria(@Body() body: Record<string, unknown>) {
-    return this.svc.crearCategoria(nombreValido(body), limiteValido(body?.limite));
+    const ambito = body?.ambito === 'efectivo' ? 'efectivo' : 'tarjeta';
+    return this.svc.crearCategoria(nombreValido(body), limiteValido(body?.limite), ambito);
   }
 
   @Put('categorias/:id')
@@ -147,6 +148,16 @@ export class GestionController {
   }
 
   // ---- Efectivo ----
+  @Get('efectivo/mes')
+  efectivoMes() {
+    return this.svc.efectivoMes();
+  }
+
+  @Put('efectivo/maximo')
+  guardarMaximoEfectivo(@Body() body: Record<string, unknown>) {
+    return this.svc.guardarMaximoEfectivo(limiteValido(body?.monto));
+  }
+
   @Post('efectivo')
   crearEfectivo(@Body() body: Record<string, unknown>) {
     return this.svc.crearEfectivo(efectivoValido(body));

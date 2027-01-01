@@ -58,7 +58,6 @@ export default function Categorias({
 
   const asignado = datos?.categorias.reduce((s, c) => s + (c.limite ?? 0), 0) ?? 0;
   const gastado = (datos?.categorias.reduce((s, c) => s + c.gastado, 0) ?? 0) + (datos?.sin_categoria.gastado ?? 0);
-  const efectivo = (datos?.categorias.reduce((s, c) => s + c.efectivo, 0) ?? 0) + (datos?.sin_categoria.efectivo ?? 0);
   const presupuesto = datos?.presupuesto ?? null;
   const libre = presupuesto == null ? null : Math.round((presupuesto - asignado) * 100) / 100;
   const limiteNueva = leerLimite(nuevoLimite);
@@ -82,7 +81,6 @@ export default function Categorias({
               <strong>{dinero(gastado, 'S')}</strong>
               <span className="suave"> gastado con tarjeta{presupuesto != null && ` de ${dinero(presupuesto, 'S')}`}</span>
             </p>
-            {efectivo > 0 && <p className="suave">Aparte, en efectivo y Plin: {dinero(efectivo, 'S')}</p>}
             <p className="suave">Límites asignados: {dinero(asignado, 'S')}</p>
             {libre != null && (
               <p className={libre < 0 ? 'error' : 'suave'}>

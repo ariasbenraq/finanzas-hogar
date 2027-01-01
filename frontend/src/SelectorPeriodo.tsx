@@ -1,15 +1,16 @@
 import type { Periodo } from './api';
-import { etiquetaPeriodo } from './format';
+import { etiquetaMes, etiquetaPeriodo } from './format';
 
 interface Props {
   periodos: Periodo[];
   valor: string;
   onChange: (periodo: string) => void;
+  mensual?: boolean; // efectivo: cada periodo es un mes calendario
 }
 
 // Selector del periodo activo: flechas para ir al ciclo anterior/siguiente y lista completa.
 // La lista llega ordenada del más reciente al más antiguo.
-export default function SelectorPeriodo({ periodos, valor, onChange }: Props) {
+export default function SelectorPeriodo({ periodos, valor, onChange, mensual = false }: Props) {
   const i = periodos.findIndex((p) => p.periodo === valor);
   const anterior = i >= 0 && i + 1 < periodos.length ? periodos[i + 1] : null;
   const siguiente = i > 0 ? periodos[i - 1] : null;
@@ -27,7 +28,7 @@ export default function SelectorPeriodo({ periodos, valor, onChange }: Props) {
       <select aria-label="Periodo" value={valor} onChange={(e) => onChange(e.target.value)}>
         {periodos.map((p) => (
           <option key={p.periodo} value={p.periodo}>
-            {etiquetaPeriodo(p.periodo)}
+            {mensual ? etiquetaMes(p.periodo) : etiquetaPeriodo(p.periodo)}
             {p.actual ? ' · actual' : ''}
             {p.parcial ? ' · parcial' : ''}
           </option>

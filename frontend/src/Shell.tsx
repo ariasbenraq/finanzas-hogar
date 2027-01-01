@@ -4,6 +4,7 @@ import {
   type Banco,
   type CategoriaGasto,
   type Diario,
+  type EfectivoMes,
   type GastoCategorias,
   type Metodo,
   type Movimiento,
@@ -44,6 +45,7 @@ export default function Shell() {
   const [categorias, setCategorias] = useState<CategoriaGasto[]>([]);
   const [version, setVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [efectivoMes, setEfectivoMes] = useState<EfectivoMes | null>(null);
   const [gasto, setGasto] = useState<GastoCategorias | null>(null);
   const [editando, setEditando] = useState<Movimiento | null>(null);
   const refrescar = () => setVersion((v) => v + 1);
@@ -69,6 +71,11 @@ export default function Shell() {
     api.metodos().then(setMetodos).catch((e: Error) => setError(e.message));
     api.categorias().then(setCategorias).catch((e: Error) => setError(e.message));
   }, [version]);
+
+  useEffect(() => {
+    if (ruta !== 'resumen') return;
+    api.efectivoMes().then(setEfectivoMes).catch((e: Error) => setError(e.message));
+  }, [ruta, version]);
 
   // Gasto del ciclo actual, para el aviso del Resumen. Si falla, simplemente no hay aviso.
   useEffect(() => {
@@ -177,6 +184,7 @@ export default function Shell() {
             selector={selector}
             metodo={metodo}
             global={global}
+            efectivoMes={efectivoMes}
             periodos={periodos}
             periodo={periodo}
             onPeriodo={setPeriodo}
@@ -235,6 +243,7 @@ export default function Shell() {
             selector={selector}
             metodo={metodo}
             global={global}
+            categorias={categorias}
             resumen={resumen}
             banco={banco}
             onBanco={setBanco}
