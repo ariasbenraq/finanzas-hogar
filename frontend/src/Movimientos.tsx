@@ -22,8 +22,11 @@ function etiquetaGrupo(dia: string): string {
   return etiquetaDia(dia).replace('-', ' ');
 }
 
-// Barras de los últimos 7 días que tienen sentido: hasta hoy, o hasta el último gasto del periodo.
+// Gasto de cada día en los últimos 7 que tienen sentido: hasta hoy, o hasta el último gasto del periodo.
+// Al tocar una barra (o pasar el mouse) se ve el monto de ese día.
 function PorDia({ porDia, actual }: { porDia: { dia: string; monto: number }[]; actual: boolean }) {
+  const [tocado, setTocado] = useState<string | null>(null);
+  const [encima, setEncima] = useState<string | null>(null);
   const fin = actual ? hoyLima() : porDia.at(-1)?.dia;
   if (!fin) return null;
   const semana = Array.from({ length: 7 }, (_, i) => {
@@ -32,15 +35,36 @@ function PorDia({ porDia, actual }: { porDia: { dia: string; monto: number }[]; 
   });
   const max = Math.max(...semana.map((d) => d.monto));
   if (max <= 0) return null;
+  const visto = semana.find((d) => d.dia === (encima ?? tocado)) ?? semana.find((d) => d.monto === max)!;
+  const esElMayor = visto.monto === max;
   return (
-    <div className="barras-dia" role="img" aria-label={`Gasto por día: ${semana.map((d) => `${etiquetaDia(d.dia)} ${dinero(d.monto, 'S')}`).join(', ')}`}>
-      {semana.map((d) => (
-        <div key={d.dia} className={d.monto === max ? 'mayor' : ''}>
-          <div style={{ height: `${Math.max(3, (d.monto / max) * 56)}px` }} />
-          <span>{Number(d.dia.slice(8))}</span>
-        </div>
-      ))}
-    </div>
+    <section className="por-dias" aria-label="Gasto por día">
+      <div className="fila-cabecera">
+        <h2>Gasto por día · 7 días</h2>
+        <p aria-live="polite">
+          {etiquetaGrupo(visto.dia)}
+          {!encima && !tocado && esElMayor ? ' (el mayor)' : ''}: <strong>{dinero(visto.monto, 'S')}</strong>
+        </p>
+      </div>
+      <div className="barras-dia">
+        {semana.map((d) => (
+          <button
+            key={d.dia}
+            type="button"
+            className={d.dia === visto.dia ? 'vista' : ''}
+            aria-label={`${etiquetaGrupo(d.dia)}: ${dinero(d.monto, 'S')}`}
+            aria-pressed={d.dia === visto.dia}
+            title={`${etiquetaGrupo(d.dia)}: ${dinero(d.monto, 'S')}`}
+            onClick={() => setTocado(d.dia)}
+            onPointerEnter={(e) => e.pointerType === 'mouse' && setEncima(d.dia)}
+            onPointerLeave={() => setEncima(null)}
+          >
+            <span className="columna" style={{ height: `${Math.max(3, (d.monto / max) * 56)}px` }} />
+            <span>{Number(d.dia.slice(8))}</span>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -180,6 +204,7 @@ export default function Movimientos({ metodos, version, categorias, onCambio, on
 
       {datos && (
         <PorDia
+          key={`${filtro}${periodo}${categoriaId}`}
           porDia={propios.filter((g) => g.moneda === 'S')}
           actual={!!periodos?.find((p) => p.periodo === periodo)?.actual}
         />

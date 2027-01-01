@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, type Asignacion, type Banco, type CategoriaGasto, type Metodo, type Notificacion, type Periodo, type Presupuesto, type Resumen } from './api';
 import { useAuth } from './auth';
+import { guardarTema, leerTema, type Tema } from './tema';
 import { CicloEditor } from './Ciclo';
 import { BancoForm } from './Banco';
 import { PresupuestoGlobalForm } from './Presupuesto';
@@ -228,6 +229,8 @@ export default function Ajustes({ metodos, global, categorias, version, onCambio
         </Fila>
       </Grupo>
 
+      <Apariencia />
+
       <section className="tarjeta">
         <h2>Cuenta</h2>
         <p className="suave correo">{email}</p>
@@ -236,6 +239,38 @@ export default function Ajustes({ metodos, global, categorias, version, onCambio
         </button>
       </section>
     </div>
+  );
+}
+
+const TEMAS: [Tema, string][] = [
+  ['auto', 'Automático'],
+  ['claro', 'Claro'],
+  ['oscuro', 'Oscuro'],
+];
+
+function Apariencia() {
+  const [tema, setTema] = useState(leerTema);
+  return (
+    <section className="tarjeta grupo-ajustes">
+      <h2>Apariencia</h2>
+      <p className="suave">Solo cambia en este dispositivo. Automático sigue al sistema.</p>
+      <div className="segmentos tres" role="radiogroup" aria-label="Apariencia">
+        {TEMAS.map(([valor, texto]) => (
+          <label key={valor} className={tema === valor ? 'activo' : ''}>
+            <input
+              type="radio"
+              name="tema"
+              checked={tema === valor}
+              onChange={() => {
+                guardarTema(valor);
+                setTema(valor);
+              }}
+            />
+            {texto}
+          </label>
+        ))}
+      </div>
+    </section>
   );
 }
 
